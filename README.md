@@ -67,10 +67,29 @@ Switching modes in Settings resets your albums, wallpapers and settings.
 - **Dark Mode**, **Dynamic Theming** (Material You colours from your system) and **Animation**.
 - **Battery Optimization**: Android may delay scheduled changes for apps it optimizes. Exempting Paperize keeps them on time.
 - **Reset all data**: clears every album and setting.
+- **Seasonal wallpapers**: see below.
+
+## Seasonal wallpapers
+
+Paperize can fill albums from [Unsplash](https://unsplash.com) by date. Each rule has an Unsplash search, a window of days (`MM-DD` to `MM-DD`, which may cross New Year), a priority and an on/off switch. On any day the shortest window covering it wins, then the higher priority; seasons are the long windows underneath the holidays. With no matching rule, the last season carries on.
+
+1. Open **Settings → Seasonal wallpapers** and save your Unsplash access key, unless the build already includes one.
+2. Wait for the "Seasonal ·" album of today's rule to appear in the Library, then pick it for the home screen, lock screen or live wallpaper.
+3. Turn on wallpaper changing as usual.
+
+A screen showing a "Seasonal ·" album moves to the next rule's album within an hour of it starting, and changes wallpaper straight away. Picking any other album for a screen stops it following. Today's and tomorrow's albums are downloaded ahead, so a holiday starts even offline; everyday rotation never needs the network. A failed download leaves the current album in place, shows the reason on the Seasonal screen and retries after 6 hours, or straight away with **Download now**.
+
+Rules can be added, edited, switched off and deleted on the same screen, and exported or imported as JSON:
+
+```json
+[{"query": "fourth of july fireworks", "from": "07-03", "to": "07-04", "priority": 20, "enabled": true}]
+```
+
+Importing replaces all rules. A rule with the same search and days keeps its downloaded photos. Albums of rules that ended more than a week ago are deleted. Tap a photo in a seasonal album for its photographer credit.
 
 ## Privacy
 
-Albums and settings stay on your device, and Paperize has no internet permission. Read the [privacy policy](https://anthonyy232.github.io/Paperize/#privacy).
+Albums and settings stay on your device. Paperize uses the internet only to search and download Unsplash photos for seasonal wallpapers, sending your access key and the rule's search. Read the [privacy policy](https://anthonyy232.github.io/Paperize/#privacy).
 
 ## Translations
 
@@ -85,6 +104,8 @@ git clone https://github.com/Anthonyy232/Paperize.git
 cd Paperize
 ./gradlew assembleDebug
 ```
+
+To build in a default Unsplash access key, add `paperize.unsplashKey=<key>` to `local.properties` or pass `-Ppaperize.unsplashKey=<key>`. Anyone with the APK can read a built-in key; a key saved in the app replaces it.
 
 The APK lands in `app/build/outputs/apk/debug`. Or open the folder in Android Studio and press Run.
 

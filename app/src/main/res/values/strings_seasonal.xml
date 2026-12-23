@@ -35,4 +35,16 @@
   <string name="rules_import_failed">Could not import rules: %1$s</string>
   <string name="rules_export_failed">Could not export rules.</string>
   <string name="photo_credit">Photo by %1$s on %2$s</string>
+  <string name="seasonal_night">At night</string>
+  <string name="night_aware">Night-aware photos</string>
+  <string name="night_aware_description">In dark mode or during the night window, seasonal albums show their least glaring photos.</string>
+  <string name="night_window">Night window</string>
+  <string name="night_starts">Starts (HH:mm)</string>
+  <string name="night_ends">Ends (HH:mm)</string>
+  <string name="night_window_invalid">Enter both times as HH:mm, for example 21:00.</string>
+  <string name="keep_seasonal_unaltered">Keep seasonal photos unaltered</string>
+  <string name="keep_seasonal_unaltered_description">Adaptive brightness leaves photos in seasonal albums as they are.</string>
+  <string name="glare_night">Night</string>
+  <string name="glare_both">Both</string>
+  <string name="glare_day">Day</string>
 </resources>

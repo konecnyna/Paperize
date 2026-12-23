@@ -1,6 +1,7 @@
 package com.anthonyla.paperize.domain.repository
 
 import com.anthonyla.paperize.core.ScreenType
+import com.anthonyla.paperize.domain.model.GlareEntry
 import com.anthonyla.paperize.domain.model.Wallpaper
 import kotlinx.coroutines.flow.Flow
 
@@ -33,4 +34,8 @@ interface WallpaperRepository {
     fun getCurrentWallpaperFlow(albumId: String, screenType: ScreenType): Flow<Wallpaper?>
 
     suspend fun setCurrentWallpaper(albumId: String, screenType: ScreenType, wallpaperId: String)
+
+    suspend fun getOrderedGlare(albumId: String): List<GlareEntry>
+
+    suspend fun getCurrentWallpaperId(albumId: String, screenType: ScreenType): String?
 }

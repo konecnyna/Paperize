@@ -30,4 +30,20 @@ interface WallpaperDao {
 
     @Query("SELECT id FROM wallpapers WHERE albumId = :albumId ORDER BY displayOrder, id")
     suspend fun getOrderedWallpaperIdsByAlbum(albumId: String): List<String>
+
+    @Query("SELECT id, glare FROM wallpapers WHERE albumId = :albumId ORDER BY displayOrder, id")
+    suspend fun getOrderedGlareByAlbum(albumId: String): List<GlareRow>
+
+    @Query("SELECT id, uri FROM wallpapers WHERE albumId = :albumId AND glare IS NULL ORDER BY displayOrder, id")
+    suspend fun getUnmeasured(albumId: String): List<UnmeasuredRow>
+
+    @Query("UPDATE wallpapers SET glare = :glare WHERE id = :id")
+    suspend fun setGlare(id: String, glare: Float)
+
+    @Query("SELECT COUNT(*) FROM wallpapers WHERE albumId = :albumId AND glare <= :maxGlare")
+    suspend fun countWithGlareAtMost(albumId: String, maxGlare: Float): Int
 }
+
+data class GlareRow(val id: String, val glare: Float?)
+
+data class UnmeasuredRow(val id: String, val uri: String)

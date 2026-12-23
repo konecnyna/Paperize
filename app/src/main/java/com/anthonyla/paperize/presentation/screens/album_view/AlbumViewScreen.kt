@@ -25,6 +25,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anthonyla.paperize.R
 import com.anthonyla.paperize.domain.model.Wallpaper
+import com.anthonyla.paperize.domain.model.GlareBucket
+import com.anthonyla.paperize.domain.model.glareBucket
 import com.anthonyla.paperize.presentation.common.components.AddAlbumAnimatedFab
 import com.anthonyla.paperize.presentation.common.components.ConfirmDialog
 import com.anthonyla.paperize.presentation.common.components.EmptyCollection
@@ -179,6 +181,7 @@ fun AlbumViewScreen(
                     onLongClick = {
                         viewModel.toggleWallpaperSelection(wallpaper.id)
                     },
+                    badge = glareBucket(wallpaper.glare)?.let { stringResource(it.label) },
                     modifier = Modifier.wallpaperGridItem(this)
                 )
             }
@@ -219,3 +222,10 @@ fun AlbumViewScreen(
         )
     }
 }
+
+private val GlareBucket.label: Int
+    get() = when (this) {
+        GlareBucket.NIGHT -> R.string.glare_night
+        GlareBucket.BOTH -> R.string.glare_both
+        GlareBucket.DAY -> R.string.glare_day
+    }

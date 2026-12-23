@@ -15,12 +15,16 @@ import com.anthonyla.paperize.data.database.PaperizeDatabase
 import com.anthonyla.paperize.data.database.entities.AlbumEntity
 import com.anthonyla.paperize.data.database.entities.PhotoCreditEntity
 import com.anthonyla.paperize.data.database.entities.SeasonalRuleEntity
+import com.anthonyla.paperize.domain.model.NIGHT_GLARE_MAX
+import com.anthonyla.paperize.domain.model.NightSettings
+import com.anthonyla.paperize.domain.model.NightWindow
 import com.anthonyla.paperize.domain.model.PhotoCredit
 import com.anthonyla.paperize.domain.model.SEASONAL_ALBUM_PREFIX
 import com.anthonyla.paperize.domain.model.SavedPhoto
 import com.anthonyla.paperize.domain.model.SeasonalOutcome
 import com.anthonyla.paperize.domain.model.SeasonalRule
 import com.anthonyla.paperize.domain.model.SeasonalStatus
+import com.anthonyla.paperize.domain.model.UnmeasuredPhoto
 import com.anthonyla.paperize.domain.model.Wallpaper
 import com.anthonyla.paperize.domain.model.defaultSeasonalRules
 import com.anthonyla.paperize.domain.model.parseRuleDay
@@ -30,6 +34,7 @@ import com.anthonyla.paperize.domain.repository.SeasonalRepository
 import com.anthonyla.paperize.di.SeasonalStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.time.LocalTime
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,7 +53,14 @@ private val STATUS_QUERY = stringPreferencesKey("status_query")
 private val STATUS_HTTP_CODE = intPreferencesKey("status_http_code")
 private val STATUS_AT = longPreferencesKey("status_at")
 
+private val NIGHT_AWARE = booleanPreferencesKey("night_aware")
+private val NIGHT_START_MINUTE = intPreferencesKey("night_start_minute")
+private val NIGHT_END_MINUTE = intPreferencesKey("night_end_minute")
+private val KEEP_SEASONAL_UNALTERED = booleanPreferencesKey("keep_seasonal_unaltered")
+
 private fun lastSearchKey(albumId: String) = longPreferencesKey("last_search_$albumId")
+
+private fun nightTopUpKey(albumId: String) = booleanPreferencesKey("night_top_up_$albumId")
 
 @Singleton
 class SeasonalRepositoryImpl @Inject constructor(
@@ -124,7 +136,8 @@ class SeasonalRepositoryImpl @Inject constructor(
         val wallpapers = photos.map { photo ->
             Wallpaper(
                 id = newId(), albumId = rule.albumId, uri = photo.uri,
-                fileName = "${photo.credit.photographer} · ${photo.credit.unsplashId}", dateModified = now
+                fileName = "${photo.credit.photographer} · ${photo.credit.unsplashId}", dateModified = now,
+                glare = photo.glare
             )
         }
         database.withTransaction {
@@ -143,7 +156,44 @@ class SeasonalRepositoryImpl @Inject constructor(
 
     override suspend fun deleteAlbum(albumId: String) {
         albumRepository.deleteAlbum(albumId)
+        store.edit { it.remove(nightTopUpKey(albumId)) }
         withContext(Dispatchers.IO) { File(photosDir, albumId).deleteRecursively() }
+    }
+
+    override fun getNightSettings(): Flow<NightSettings> = store.data.map { prefs ->
+        val defaults = NightSettings()
+        NightSettings(
+            nightAware = prefs[NIGHT_AWARE] ?: defaults.nightAware,
+            window = NightWindow(
+                prefs[NIGHT_START_MINUTE]?.let(::timeOfMinute) ?: defaults.window.start,
+                prefs[NIGHT_END_MINUTE]?.let(::timeOfMinute) ?: defaults.window.end
+            ),
+            keepSeasonalUnaltered = prefs[KEEP_SEASONAL_UNALTERED] ?: defaults.keepSeasonalUnaltered
+        )
+    }
+
+    override suspend fun setNightSettings(settings: NightSettings) {
+        store.edit { prefs ->
+            prefs[NIGHT_AWARE] = settings.nightAware
+            prefs[NIGHT_START_MINUTE] = minuteOf(settings.window.start)
+            prefs[NIGHT_END_MINUTE] = minuteOf(settings.window.end)
+            prefs[KEEP_SEASONAL_UNALTERED] = settings.keepSeasonalUnaltered
+        }
+    }
+
+    override suspend fun countNightFriendly(albumId: String): Int =
+        database.wallpaperDao().countWithGlareAtMost(albumId, NIGHT_GLARE_MAX)
+
+    override suspend fun getUnmeasuredPhotos(albumId: String): List<UnmeasuredPhoto> =
+        database.wallpaperDao().getUnmeasured(albumId).map { UnmeasuredPhoto(it.id, it.uri) }
+
+    override suspend fun setGlare(wallpaperId: String, glare: Float) =
+        database.wallpaperDao().setGlare(wallpaperId, glare)
+
+    override suspend fun isNightTopUpDone(albumId: String): Boolean = store.data.first()[nightTopUpKey(albumId)] == true
+
+    override suspend fun markNightTopUpDone(albumId: String) {
+        store.edit { it[nightTopUpKey(albumId)] = true }
     }
 
     override fun photoUri(file: File): String =
@@ -165,3 +215,11 @@ private fun SeasonalRuleEntity.toDomain() = SeasonalRule(
 )
 
 private fun newId() = UUID.randomUUID().toString()
+
+private fun minuteOf(time: LocalTime) = time.hour * MINUTES_PER_HOUR + time.minute
+
+private fun timeOfMinute(minute: Int): LocalTime? =
+    minute.takeIf { it in 0 until MINUTES_PER_DAY }?.let { LocalTime.of(it / MINUTES_PER_HOUR, it % MINUTES_PER_HOUR) }
+
+private const val MINUTES_PER_HOUR = 60
+private const val MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR

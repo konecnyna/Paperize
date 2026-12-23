@@ -19,14 +19,47 @@ internal const val MAX_WALLPAPER_LOAD_RETRIES = 10
 
 class WallpaperPreparer @Inject constructor(
     private val wallpaperRepository: WallpaperRepository,
-    private val renderer: WallpaperRenderer
+    private val renderer: WallpaperRenderer,
+    private val seasonalNight: SeasonalNight = SeasonalNight.Off
 ) {
-    suspend operator fun invoke(albumId: String, screen: StaticScreen, settings: ScheduleSettings): PreparedWallpaper =
-        dequeueReadable(albumId, screen.screenType, settings.shuffleEnabled) { candidate ->
-            render(candidate, screen, settings)?.let { bitmap ->
-                PreparedWallpaper(bitmap, candidate, screen, settings.shuffleEnabled)
-            }
+    suspend operator fun invoke(albumId: String, screen: StaticScreen, settings: ScheduleSettings): PreparedWallpaper {
+        val shuffle = settings.shuffleEnabled
+        openAtNight(albumId, screen.screenType, shuffle) { render(it, screen, settings) }?.let { (wallpaper, bitmap) ->
+            return PreparedWallpaper(bitmap, wallpaper, screen, shuffle, dequeued = false)
+        }
+        return dequeueReadable(albumId, screen.screenType, shuffle) { candidate ->
+            render(candidate, screen, settings)?.let { bitmap -> PreparedWallpaper(bitmap, candidate, screen, shuffle) }
         } ?: error("No readable wallpaper in album $albumId")
+    }
+
+    suspend fun <T : Any> openNext(
+        albumId: String,
+        screenType: ScreenType,
+        shuffle: Boolean,
+        open: suspend (Wallpaper) -> T?
+    ): T? {
+        openAtNight(albumId, screenType, shuffle, open)?.let { (wallpaper, opened) ->
+            recordCurrent(albumId, screenType, wallpaper.id)
+            return opened
+        }
+        return dequeueReadable(albumId, screenType, shuffle, open)
+    }
+
+    private suspend fun <T : Any> openAtNight(
+        albumId: String,
+        screenType: ScreenType,
+        shuffle: Boolean,
+        open: suspend (Wallpaper) -> T?
+    ): Pair<Wallpaper, T>? {
+        val candidates = runCatchingCancellable { seasonalNight.candidates(albumId, screenType, shuffle) }
+            .onFailure { Log.w(TAG, "Night selection failed; using the day rotation", it) }
+            .getOrNull() ?: return null
+        for (candidate in candidates) {
+            currentCoroutineContext().ensureActive()
+            open(candidate)?.let { return candidate to it }
+        }
+        return null
+    }
 
     suspend fun render(wallpaper: Wallpaper, screen: StaticScreen, settings: ScheduleSettings): Bitmap? =
         runCatchingCancellable { renderer.render(wallpaper, screen, settings) }
@@ -65,6 +98,10 @@ class WallpaperPreparer @Inject constructor(
 
     suspend fun complete(prepared: PreparedWallpaper, screen: StaticScreen) {
         val wallpaper = prepared.wallpaper
+        if (!prepared.dequeued) {
+            recordCurrent(wallpaper.albumId, screen.screenType, wallpaper.id)
+            return
+        }
         if (screen == prepared.screen && !prepared.shuffle) {
             recordCurrent(wallpaper.albumId, screen.screenType, wallpaper.id)
         } else {
@@ -98,8 +135,11 @@ class WallpaperPreparer @Inject constructor(
         }.onFailure { Log.w(TAG, "Queue sync failed; it will rebuild on the next change", it) }
     }
 
-    suspend fun restore(prepared: PreparedWallpaper) =
-        restoreToQueueFront(prepared.wallpaper.albumId, prepared.screen.screenType, prepared.wallpaper.id)
+    suspend fun restore(prepared: PreparedWallpaper) {
+        if (prepared.dequeued) {
+            restoreToQueueFront(prepared.wallpaper.albumId, prepared.screen.screenType, prepared.wallpaper.id)
+        }
+    }
 
     private suspend fun restoreToQueueFront(albumId: String, screenType: ScreenType, wallpaperId: String) {
         runCatchingCancellable { wallpaperRepository.restoreWallpaperToQueueFront(albumId, screenType, wallpaperId) }

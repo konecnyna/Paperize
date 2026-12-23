@@ -6,11 +6,13 @@ import com.anthonyla.paperize.data.database.PaperizeDatabase
 import com.anthonyla.paperize.data.database.entities.WallpaperCurrentEntity
 import com.anthonyla.paperize.data.database.entities.WallpaperEntity
 import com.anthonyla.paperize.data.mapper.toDomainModel
+import com.anthonyla.paperize.domain.model.GlareEntry
 import com.anthonyla.paperize.domain.model.Wallpaper
 import com.anthonyla.paperize.domain.repository.WallpaperRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 @Singleton
@@ -102,4 +104,10 @@ class WallpaperRepositoryImpl @Inject constructor(
             WallpaperCurrentEntity(albumId = albumId, screenType = screenType, wallpaperId = wallpaperId)
         )
     }
+
+    override suspend fun getOrderedGlare(albumId: String): List<GlareEntry> =
+        wallpaperDao.getOrderedGlareByAlbum(albumId).map { GlareEntry(it.id, it.glare) }
+
+    override suspend fun getCurrentWallpaperId(albumId: String, screenType: ScreenType): String? =
+        wallpaperCurrentDao.getCurrentWallpaperFlow(albumId, screenType).first()?.id
 }

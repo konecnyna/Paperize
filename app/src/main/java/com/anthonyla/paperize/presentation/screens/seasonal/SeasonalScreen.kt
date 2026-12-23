@@ -41,9 +41,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anthonyla.paperize.R
+import com.anthonyla.paperize.domain.model.NightWindow
 import com.anthonyla.paperize.domain.model.SeasonalRule
+import com.anthonyla.paperize.domain.model.toClockText
 import com.anthonyla.paperize.domain.model.toRuleText
 import com.anthonyla.paperize.presentation.common.components.BackTopAppBar
+import com.anthonyla.paperize.presentation.common.components.SettingSwitchItem
 import com.anthonyla.paperize.presentation.common.components.SettingText
 import com.anthonyla.paperize.presentation.common.components.SettingsGroup
 import com.anthonyla.paperize.presentation.common.components.SettingsRow
@@ -61,6 +64,7 @@ fun SeasonalScreen(
     val todayRule by viewModel.todayRule.collectAsStateWithLifecycle()
     val userKey by viewModel.userKey.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val nightSettings by viewModel.nightSettings.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -119,6 +123,24 @@ fun SeasonalScreen(
                         onDownloadNow = viewModel::downloadNow
                     )
                 }
+            }
+
+            SettingsGroup(title = stringResource(R.string.seasonal_night)) {
+                SettingSwitchItem(
+                    title = stringResource(R.string.night_aware),
+                    description = stringResource(R.string.night_aware_description),
+                    checked = nightSettings.nightAware,
+                    onCheckedChange = viewModel::setNightAware
+                )
+                SettingsRow(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                    NightWindowEditor(window = nightSettings.window, onSave = viewModel::setNightWindow)
+                }
+                SettingSwitchItem(
+                    title = stringResource(R.string.keep_seasonal_unaltered),
+                    description = stringResource(R.string.keep_seasonal_unaltered_description),
+                    checked = nightSettings.keepSeasonalUnaltered,
+                    onCheckedChange = viewModel::setKeepSeasonalUnaltered
+                )
             }
 
             SettingsGroup(title = stringResource(R.string.seasonal_rules)) {
@@ -199,6 +221,26 @@ private fun ColumnScope.UnsplashKeyEditor(
             Text(stringResource(R.string.save))
         }
         OutlinedButton(onClick = onDownloadNow) { Text(stringResource(R.string.download_now)) }
+    }
+}
+
+@Composable
+private fun ColumnScope.NightWindowEditor(window: NightWindow, onSave: (start: String, end: String) -> Boolean) {
+    val savedStart = window.start.toClockText()
+    val savedEnd = window.end.toClockText()
+    var start by rememberSaveable(savedStart) { mutableStateOf(savedStart) }
+    var end by rememberSaveable(savedEnd) { mutableStateOf(savedEnd) }
+    var invalid by rememberSaveable(window) { mutableStateOf(false) }
+    Text(stringResource(R.string.night_window), style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+        RuleField(start, R.string.night_starts, Modifier.weight(1f)) { start = it }
+        RuleField(end, R.string.night_ends, Modifier.weight(1f)) { end = it }
+    }
+    if (invalid) {
+        Text(stringResource(R.string.night_window_invalid), color = MaterialTheme.colorScheme.error)
+    }
+    FilledTonalButton(onClick = { invalid = !onSave(start, end) }, enabled = start != savedStart || end != savedEnd) {
+        Text(stringResource(R.string.save))
     }
 }
 

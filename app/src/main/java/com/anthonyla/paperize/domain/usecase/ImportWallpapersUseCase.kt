@@ -4,20 +4,22 @@ import com.anthonyla.paperize.domain.model.Folder
 import com.anthonyla.paperize.domain.model.Wallpaper
 import com.anthonyla.paperize.domain.repository.AlbumRepository
 import com.anthonyla.paperize.domain.source.DocumentSource
+import com.anthonyla.paperize.domain.source.GlareMeter
 import com.anthonyla.paperize.domain.source.SourceImage
 import java.util.UUID
 import javax.inject.Inject
 
 class ImportWallpapersUseCase @Inject constructor(
     private val documents: DocumentSource,
-    private val albumRepository: AlbumRepository
+    private val albumRepository: AlbumRepository,
+    private val glareMeter: GlareMeter = GlareMeter { null }
 ) {
     suspend fun addImages(albumId: String, uris: List<String>, onSaving: (Int, Int) -> Unit): Boolean {
         val images = uris.map { uri ->
             documents.retainReadPermission(uri)
             documents.readImage(uri).toWallpaper(albumId)
         }
-        return albumRepository.addWallpapersToAlbum(albumId, images, onSaving) > 0
+        return albumRepository.addWallpapersToAlbum(albumId, glareMeter.tag(images, onSaving), onSaving) > 0
     }
 
     suspend fun addFolder(
@@ -32,7 +34,7 @@ class ImportWallpapersUseCase @Inject constructor(
         val folderId = UUID.randomUUID().toString()
         val folder = Folder(
             id = folderId, albumId = albumId, uri = uri, name = source.name, coverUri = null,
-            wallpapers = source.images.map { it.toWallpaper(albumId, folderId) }
+            wallpapers = glareMeter.tag(source.images.map { it.toWallpaper(albumId, folderId) }, onSaving)
         )
         return albumRepository.addFolderToAlbum(albumId, folder, onSaving)
     }

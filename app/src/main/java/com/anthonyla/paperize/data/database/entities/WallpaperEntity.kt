@@ -39,5 +39,6 @@ data class WallpaperEntity(
     val fileName: String,
     val dateModified: Long,
     val displayOrder: Int,
-    val addedAt: Long
+    val addedAt: Long,
+    val glare: Float? = null
 )

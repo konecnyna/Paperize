@@ -10,7 +10,10 @@ import com.anthonyla.paperize.R
 import com.anthonyla.paperize.core.runCatchingCancellable
 import com.anthonyla.paperize.data.seasonal.decodeRules
 import com.anthonyla.paperize.data.seasonal.encodeRules
+import com.anthonyla.paperize.domain.model.NightSettings
+import com.anthonyla.paperize.domain.model.NightWindow
 import com.anthonyla.paperize.domain.model.SeasonalRule
+import com.anthonyla.paperize.domain.model.parseClockTime
 import com.anthonyla.paperize.domain.model.parseRuleDay
 import com.anthonyla.paperize.domain.model.winnerOn
 import com.anthonyla.paperize.domain.repository.SeasonalRepository
@@ -43,6 +46,7 @@ class SeasonalViewModel @Inject constructor(
     val todayRule = seasonal.getRules().map { it.winnerOn(today) }.stateWhileSubscribed(viewModelScope, null)
     val userKey = seasonal.getUserKey().stateWhileSubscribed(viewModelScope, null)
     val status = seasonal.getStatus().stateWhileSubscribed(viewModelScope, null)
+    val nightSettings = seasonal.getNightSettings().stateWhileSubscribed(viewModelScope, NightSettings())
     val hasBuildKey = BuildConfig.UNSPLASH_KEY.isNotBlank()
 
     private val _message = MutableStateFlow<String?>(null)
@@ -104,6 +108,20 @@ class SeasonalViewModel @Inject constructor(
                     _message.value = context.getString(R.string.rules_import_failed, it.message.orEmpty())
                 }
         }
+    }
+
+    fun setNightAware(enabled: Boolean) = editNight { it.copy(nightAware = enabled) }
+
+    fun setKeepSeasonalUnaltered(enabled: Boolean) = editNight { it.copy(keepSeasonalUnaltered = enabled) }
+
+    fun setNightWindow(start: String, end: String): Boolean {
+        val window = NightWindow(parseClockTime(start) ?: return false, parseClockTime(end) ?: return false)
+        editNight { it.copy(window = window) }
+        return true
+    }
+
+    private fun editNight(change: (NightSettings) -> NightSettings) {
+        viewModelScope.launch { seasonal.setNightSettings(change(seasonal.getNightSettings().first())) }
     }
 
     fun messageShown() {

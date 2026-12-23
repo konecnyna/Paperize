@@ -20,7 +20,13 @@ import com.anthonyla.paperize.domain.repository.SettingsRepository
 import com.anthonyla.paperize.domain.repository.WallpaperRepository
 import com.anthonyla.paperize.domain.source.DocumentSource
 import com.anthonyla.paperize.domain.source.UnsplashSource
+import com.anthonyla.paperize.domain.platform.SystemNightMode
+import com.anthonyla.paperize.domain.source.GlareMeter
+import com.anthonyla.paperize.service.AndroidSystemNightMode
 import com.anthonyla.paperize.service.AndroidWallpaperActions
+import com.anthonyla.paperize.service.image.AndroidGlareMeter
+import com.anthonyla.paperize.service.wallpaper.NightSelection
+import com.anthonyla.paperize.service.wallpaper.SeasonalNight
 import com.anthonyla.paperize.service.worker.WallpaperScheduler
 import dagger.Module
 import dagger.Provides
@@ -73,4 +79,13 @@ object AppModule {
 
     @Provides
     fun provideClock(): Clock = Clock.systemDefaultZone()
+
+    @Provides
+    fun provideGlareMeter(meter: AndroidGlareMeter): GlareMeter = meter
+
+    @Provides
+    fun provideSystemNightMode(nightMode: AndroidSystemNightMode): SystemNightMode = nightMode
+
+    @Provides
+    fun provideSeasonalNight(selection: NightSelection): SeasonalNight = selection
 }

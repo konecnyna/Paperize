@@ -1,9 +1,11 @@
 package com.anthonyla.paperize.domain.repository
 
+import com.anthonyla.paperize.domain.model.NightSettings
 import com.anthonyla.paperize.domain.model.PhotoCredit
 import com.anthonyla.paperize.domain.model.SavedPhoto
 import com.anthonyla.paperize.domain.model.SeasonalRule
 import com.anthonyla.paperize.domain.model.SeasonalStatus
+import com.anthonyla.paperize.domain.model.UnmeasuredPhoto
 import java.io.File
 import kotlinx.coroutines.flow.Flow
 
@@ -53,4 +55,18 @@ interface SeasonalRepository {
 
     /** Deletes the album, its wallpapers and its downloaded files. */
     suspend fun deleteAlbum(albumId: String)
+
+    fun getNightSettings(): Flow<NightSettings>
+
+    suspend fun setNightSettings(settings: NightSettings)
+
+    suspend fun countNightFriendly(albumId: String): Int
+
+    suspend fun getUnmeasuredPhotos(albumId: String): List<UnmeasuredPhoto>
+
+    suspend fun setGlare(wallpaperId: String, glare: Float)
+
+    suspend fun isNightTopUpDone(albumId: String): Boolean
+
+    suspend fun markNightTopUpDone(albumId: String)
 }

@@ -3,6 +3,7 @@ package com.anthonyla.paperize.domain.usecase
 import com.anthonyla.paperize.domain.model.FolderSummary
 import com.anthonyla.paperize.domain.repository.AlbumRepository
 import com.anthonyla.paperize.domain.source.DocumentSource
+import com.anthonyla.paperize.domain.source.GlareMeter
 import com.anthonyla.paperize.domain.source.SourceFolder
 import com.anthonyla.paperize.domain.source.SourceImage
 import io.mockk.Runs
@@ -39,6 +40,22 @@ class ImportWallpapersUseCaseTest {
                 it.folderId == folder.id && it.albumId == "album" &&
                     it.dateModified == 42L && it.fileName == "photo.png"
             }
+        }, any()) }
+    }
+
+    @Test fun `imported images carry the glare measured from each file`() = runTest {
+        val meter = GlareMeter { uri -> mapOf("snow" to 0.6f, "tree" to 0.05f)[uri] }
+        val measuring = ImportWallpapersUseCase(documents, repository, meter)
+        listOf("snow", "tree", "broken").forEach {
+            coEvery { documents.retainReadPermission(it) } just Runs
+            coEvery { documents.readImage(it) } returns SourceImage(it, "$it.jpg", 1L)
+        }
+        coEvery { repository.addWallpapersToAlbum(any(), any(), any()) } returns 3
+
+        assertTrue(measuring.addImages("album", listOf("snow", "tree", "broken")) { _, _ -> })
+
+        coVerify { repository.addWallpapersToAlbum("album", match { saved ->
+            saved.map { it.uri to it.glare } == listOf("snow" to 0.6f, "tree" to 0.05f, "broken" to null)
         }, any()) }
     }
 

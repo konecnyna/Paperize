@@ -21,6 +21,7 @@ import androidx.core.net.toUri
 import com.anthonyla.paperize.R
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
+import com.anthonyla.paperize.domain.repository.SeasonalRepository
 import com.anthonyla.paperize.domain.repository.SettingsRepository
 import com.anthonyla.paperize.service.livewallpaper.gl.GLWallpaperService
 import com.anthonyla.paperize.service.livewallpaper.renderer.ContentUriImageLoader
@@ -30,6 +31,7 @@ import com.anthonyla.paperize.service.livewallpaper.renderer.PaperizeRenderContr
 import com.anthonyla.paperize.service.livewallpaper.renderer.PaperizeWallpaperRenderer
 import com.anthonyla.paperize.service.wallpaper.EmptyAlbumException
 import com.anthonyla.paperize.service.wallpaper.LiveWallpaperReload
+import com.anthonyla.paperize.service.wallpaper.SeasonalNight
 import com.anthonyla.paperize.service.wallpaper.WallpaperPreparer
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -55,6 +57,8 @@ class PaperizeLiveWallpaperService : GLWallpaperService() {
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var wallpaperPreparer: WallpaperPreparer
     @Inject lateinit var liveWallpaperReload: LiveWallpaperReload
+    @Inject lateinit var seasonalRepository: SeasonalRepository
+    @Inject lateinit var seasonalNight: SeasonalNight
 
     private val engines = mutableSetOf<PaperizeLiveWallpaperEngine>()
 
@@ -133,7 +137,7 @@ class PaperizeLiveWallpaperService : GLWallpaperService() {
 
             return try {
                 val loader = withContext(Dispatchers.IO) {
-                    wallpaperPreparer.dequeueReadable(albumId, ScreenType.LIVE, settings.shuffleEnabled) { candidate ->
+                    wallpaperPreparer.openNext(albumId, ScreenType.LIVE, settings.shuffleEnabled) { candidate ->
                         val uri = candidate.uri.toUri()
                         if (isReadable(uri)) {
                             ContentUriImageLoader(contentResolver, uri)
@@ -160,8 +164,9 @@ class PaperizeLiveWallpaperService : GLWallpaperService() {
             engineScope.launch {
                 combine(
                     settingsRepository.getScheduleSettingsFlow(),
-                    settingsRepository.getWallpaperModeFlow()
-                ) { settings, mode ->
+                    settingsRepository.getWallpaperModeFlow(),
+                    seasonalRepository.getNightSettings()
+                ) { settings, mode, _ ->
                     Pair(settings, mode)
                 }.collect { (settings, mode) ->
                     val interval = settings.visibleLiveInterval(mode)
@@ -178,7 +183,9 @@ class PaperizeLiveWallpaperService : GLWallpaperService() {
                     renderer.updateEffects(settings.liveEffects)
                     renderer.updateParallax(settings.liveParallax, settings.liveParallaxIntensity)
                     renderer.updateScalingType(settings.liveScalingType)
-                    renderer.updateAdaptiveBrightness(settings.adaptiveBrightness)
+                    renderer.updateAdaptiveBrightness(
+                        settings.adaptiveBrightness && !seasonalNight.keepsOriginalLook(albumId)
+                    )
                     renderer.updateBlurFitBackground(settings.blurFitBackground)
 
                     if (settings.liveParallax && !hasShownParallaxWarning && launcherMayIgnoreParallax()) {

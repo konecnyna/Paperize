@@ -8,5 +8,6 @@ data class PreparedWallpaper(
     val bitmap: Bitmap,
     val wallpaper: Wallpaper,
     val screen: StaticScreen,
-    val shuffle: Boolean
+    val shuffle: Boolean,
+    val dequeued: Boolean = true
 )

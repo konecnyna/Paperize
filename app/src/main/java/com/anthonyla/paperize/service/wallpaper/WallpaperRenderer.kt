@@ -18,7 +18,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 class WallpaperRenderer @Inject constructor(
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    private val seasonalNight: SeasonalNight = SeasonalNight.Off
 ) {
     suspend fun render(wallpaper: Wallpaper, screen: StaticScreen, settings: ScheduleSettings): Bitmap? = withContext(Dispatchers.IO) {
         val home = screen == StaticScreen.HOME
@@ -32,7 +33,9 @@ class WallpaperRenderer @Inject constructor(
             val processed = processBitmap(bitmap, effects)
             if (processed !== bitmap) bitmap.recycle()
             bitmap = processed
-            if (settings.adaptiveBrightness) adaptiveBrightnessAdjustment(context, bitmap)
+            if (settings.adaptiveBrightness && !seasonalNight.keepsOriginalLook(wallpaper.albumId)) {
+                adaptiveBrightnessAdjustment(context, bitmap)
+            }
             ensureActive()
             bitmap
         } catch (e: Exception) {

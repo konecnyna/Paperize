@@ -32,6 +32,68 @@ class WallpaperPreparerTest {
     )
 
     @Test
+    fun `a night pick renders a low-glare photo without touching the queue`() = runTest {
+        val tree = testWallpaper("tree", "seasonal-x")
+        val bitmap = mockk<android.graphics.Bitmap>()
+        val atNight = WallpaperPreparer(repository, renderer, nightOf(listOf(tree)))
+        coEvery { renderer.render(tree, StaticScreen.HOME, any()) } returns bitmap
+
+        val prepared = atNight("seasonal-x", StaticScreen.HOME, ScheduleSettings(shuffleEnabled = true))
+        atNight.complete(prepared, StaticScreen.HOME)
+        atNight.restore(prepared)
+
+        assertEquals(tree, prepared.wallpaper)
+        coVerify { repository.setCurrentWallpaper("seasonal-x", ScreenType.HOME, "tree") }
+        coVerify(exactly = 0) { repository.getAndDequeueWallpaper(any(), any(), any()) }
+        coVerify(exactly = 0) { repository.removeWallpaperFromQueue(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.restoreWallpaperToQueueFront(any(), any(), any()) }
+    }
+
+    @Test
+    fun `by day the queue decides exactly as before`() = runTest {
+        val next = testWallpaper("next", "seasonal-x")
+        val bitmap = mockk<android.graphics.Bitmap>()
+        val byDay = WallpaperPreparer(repository, renderer, nightOf(null))
+        coEvery { repository.getAndDequeueWallpaper("seasonal-x", ScreenType.HOME, false) } returns next
+        coEvery { renderer.render(next, StaticScreen.HOME, any()) } returns bitmap
+
+        assertEquals(next, byDay("seasonal-x", StaticScreen.HOME, ScheduleSettings()).wallpaper)
+    }
+
+    @Test
+    fun `unreadable night photos fall back to the queue`() = runTest {
+        val broken = testWallpaper("broken", "seasonal-x")
+        val next = testWallpaper("next", "seasonal-x")
+        val bitmap = mockk<android.graphics.Bitmap>()
+        val atNight = WallpaperPreparer(repository, renderer, nightOf(listOf(broken)))
+        coEvery { renderer.render(broken, any(), any()) } returns null
+        coEvery { repository.getAndDequeueWallpaper("seasonal-x", ScreenType.HOME, false) } returns next
+        coEvery { renderer.render(next, StaticScreen.HOME, any()) } returns bitmap
+
+        val prepared = atNight("seasonal-x", StaticScreen.HOME, ScheduleSettings())
+
+        assertEquals(next, prepared.wallpaper)
+        assertEquals(true, prepared.dequeued)
+    }
+
+    @Test
+    fun `the live wallpaper records a night pick so the next one moves on`() = runTest {
+        val tree = testWallpaper("tree", "seasonal-x")
+        val atNight = WallpaperPreparer(repository, renderer, nightOf(listOf(tree)))
+
+        val opened = atNight.openNext("seasonal-x", ScreenType.LIVE, shuffle = false) { it.id }
+
+        assertEquals("tree", opened)
+        coVerify { repository.setCurrentWallpaper("seasonal-x", ScreenType.LIVE, "tree") }
+        coVerify(exactly = 0) { repository.getAndDequeueWallpaper(any(), any(), any()) }
+    }
+
+    private fun nightOf(candidates: List<com.anthonyla.paperize.domain.model.Wallpaper>?) = object : SeasonalNight {
+        override suspend fun candidates(albumId: String, screenType: ScreenType, shuffle: Boolean) = candidates
+        override suspend fun keepsOriginalLook(albumId: String?) = false
+    }
+
+    @Test
     fun `start sequence here is ignored while shuffling`() = runTest {
         useCase.completeSpecific("album", StaticScreen.HOME, "picked", shuffle = true, startSequenceHere = true)
 

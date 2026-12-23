@@ -8,5 +8,6 @@ data class Wallpaper(
     val fileName: String,
     val dateModified: Long,
     val displayOrder: Int = 0,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    val glare: Float? = null
 )

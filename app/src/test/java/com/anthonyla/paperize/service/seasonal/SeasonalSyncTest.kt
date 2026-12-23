@@ -3,15 +3,18 @@ package com.anthonyla.paperize.service.seasonal
 import android.util.Log
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
+import com.anthonyla.paperize.domain.model.NightSettings
 import com.anthonyla.paperize.domain.model.PhotoCredit
 import com.anthonyla.paperize.domain.model.SavedPhoto
 import com.anthonyla.paperize.domain.model.ScheduleSettings
 import com.anthonyla.paperize.domain.model.SeasonalOutcome
 import com.anthonyla.paperize.domain.model.SeasonalRule
 import com.anthonyla.paperize.domain.model.SeasonalStatus
+import com.anthonyla.paperize.domain.model.UnmeasuredPhoto
 import com.anthonyla.paperize.domain.model.defaultSeasonalRules
 import com.anthonyla.paperize.domain.repository.SeasonalRepository
 import com.anthonyla.paperize.domain.repository.SettingsRepository
+import com.anthonyla.paperize.domain.source.GlareMeter
 import com.anthonyla.paperize.domain.source.UnsplashHttpException
 import com.anthonyla.paperize.domain.source.UnsplashPhoto
 import com.anthonyla.paperize.domain.source.UnsplashSearch
@@ -58,8 +61,10 @@ class SeasonalSyncTest {
         override fun withZone(zone: java.time.ZoneId?) = this
         override fun instant() = now
     }
+    private val glareByUri = mutableMapOf<String, Float>()
     private val sync = SeasonalSync(
-        seasonal, unsplash, coordinator, settingsRepository, WallpaperChangeLock(controller), scheduler, clock
+        seasonal, unsplash, coordinator, settingsRepository, WallpaperChangeLock(controller), scheduler, clock,
+        GlareMeter { glareByUri[it] }
     )
     private val winterAlbum get() = seasonal.rule("snowy winter landscape").albumId
     private val newYearAlbum get() = seasonal.rule("new year fireworks").albumId
@@ -177,6 +182,83 @@ class SeasonalSyncTest {
         assertTrue("seasonal-deleted-rule" in seasonal.deleted)
     }
 
+    @Test fun `downloaded photos are stored with the glare measured from the saved file`() = runTest {
+        seasonal.photos[winterAlbum] = 5
+        unsplash.results = listOf(photo("dark"), photo("bright"))
+        glareByUri[uriOf(newYearAlbum, "dark")] = 0.04f
+        glareByUri[uriOf(newYearAlbum, "bright")] = 0.62f
+
+        sync.sync(force = false)
+
+        assertEquals(listOf(0.04f, 0.62f), seasonal.added.getValue(newYearAlbum).map { it.glare })
+    }
+
+    @Test fun `an album short of night-friendly photos gets one night search, merged by photo id`() = runTest {
+        seasonal.photos[winterAlbum] = 5
+        seasonal.photos[newYearAlbum] = 30
+        seasonal.nightFriendly[newYearAlbum] = 2
+        seasonal.knownIds[newYearAlbum] = setOf("n0", "n3")
+        unsplash.resultsByQuery["new year fireworks night"] = (0 until 30).map { photo("n$it") }
+
+        sync.sync(force = false)
+        sync.sync(force = true)
+
+        assertEquals(listOf("new year fireworks night"), unsplash.queries)
+        assertEquals(listOf(30), unsplash.pageSizes)
+        val merged = seasonal.added.getValue(newYearAlbum).map { it.credit.unsplashId }
+        assertEquals(listOf("n1", "n2") + (4..11).map { "n$it" }, merged)
+        assertEquals(merged.size, unsplash.pings)
+    }
+
+    @Test fun `an album with six night-friendly photos is not topped up`() = runTest {
+        seasonal.photos[winterAlbum] = 5
+        seasonal.photos[newYearAlbum] = 30
+        seasonal.nightFriendly[newYearAlbum] = 6
+
+        sync.sync(force = true)
+
+        assertEquals(0, unsplash.searches)
+    }
+
+    @Test fun `the night search is skipped when the hourly quota cannot pay for it and its pings`() = runTest {
+        seasonal.photos[winterAlbum] = 5
+        seasonal.nightFriendly[newYearAlbum] = 0
+        unsplash.results = (0 until 30).map { photo("p$it") }
+        unsplash.remaining = 20
+
+        sync.sync(force = false)
+
+        assertEquals(listOf("new year fireworks"), unsplash.queries)
+        assertEquals(20, unsplash.pings)
+        assertTrue(newYearAlbum !in seasonal.toppedUp)
+    }
+
+    @Test fun `a failing night search never turns a good fill into a failure`() = runTest {
+        seasonal.photos[winterAlbum] = 5
+        seasonal.nightFriendly[newYearAlbum] = 0
+        unsplash.results = (0 until 3).map { photo("p$it") }
+        unsplash.failureByQuery["new year fireworks night"] = UnsplashHttpException(500, rateLimited = false)
+
+        assertNull(sync.sync(force = false))
+
+        assertEquals(listOf("new year fireworks", "new year fireworks night"), unsplash.queries)
+        assertEquals(SeasonalOutcome.READY, seasonal.status?.outcome)
+        assertEquals(3, seasonal.added.getValue(newYearAlbum).size)
+    }
+
+    @Test fun `photos saved before glare existed are measured on the next sync`() = runTest {
+        seasonal.photos[winterAlbum] = 5
+        seasonal.photos[newYearAlbum] = 30
+        seasonal.unmeasured[newYearAlbum] = listOf(UnmeasuredPhoto("old", "content://old"), UnmeasuredPhoto("broken", "content://broken"))
+        glareByUri["content://old"] = 0.12f
+
+        sync.sync(force = false)
+
+        assertEquals(mapOf("old" to 0.12f), seasonal.measured)
+    }
+
+    private fun uriOf(albumId: String, unsplashId: String) = seasonal.photoUri(seasonal.photoFile(albumId, unsplashId))
+
     private fun photo(id: String) = UnsplashPhoto(id, "https://images/$id", "https://api/$id", "Ana", "https://u/ana", "https://u/$id")
 }
 
@@ -191,10 +273,18 @@ private class FakeUnsplash : UnsplashSource {
     var cancelAtDownload = Int.MAX_VALUE
     private var downloads = 0
 
+    val queries = mutableListOf<String>()
+    val pageSizes = mutableListOf<Int>()
+    val resultsByQuery = mutableMapOf<String, List<UnsplashPhoto>>()
+    val failureByQuery = mutableMapOf<String, Exception>()
+
     override suspend fun searchPortrait(key: String, query: String, perPage: Int): UnsplashSearch {
         searches++
+        queries += query
+        pageSizes += perPage
         failure?.let { throw it }
-        return UnsplashSearch(results.take(perPage), remaining)
+        failureByQuery[query]?.let { throw it }
+        return UnsplashSearch((resultsByQuery[query] ?: results).take(perPage), remaining)
     }
 
     override suspend fun download(url: String, target: File) {
@@ -216,6 +306,10 @@ private class FakeSeasonalRepository : SeasonalRepository {
     val added = mutableMapOf<String, List<SavedPhoto>>()
     val albums = mutableListOf<String>()
     val deleted = mutableListOf<String>()
+    val nightFriendly = mutableMapOf<String, Int>()
+    val unmeasured = mutableMapOf<String, List<UnmeasuredPhoto>>()
+    val measured = mutableMapOf<String, Float>()
+    val toppedUp = mutableSetOf<String>()
     private val lastSearch = mutableMapOf<String, Long>()
     private val statusFlow = MutableStateFlow<SeasonalStatus?>(null)
 
@@ -251,5 +345,17 @@ private class FakeSeasonalRepository : SeasonalRepository {
     override suspend fun deleteAlbum(albumId: String) {
         albums.remove(albumId)
         deleted += albumId
+    }
+    override fun getNightSettings(): Flow<NightSettings> = flowOf(NightSettings())
+    override suspend fun setNightSettings(settings: NightSettings) = Unit
+    override suspend fun countNightFriendly(albumId: String): Int = nightFriendly[albumId] ?: Int.MAX_VALUE
+    override suspend fun getUnmeasuredPhotos(albumId: String): List<UnmeasuredPhoto> =
+        unmeasured[albumId].orEmpty().filter { it.wallpaperId !in measured }
+    override suspend fun setGlare(wallpaperId: String, glare: Float) {
+        measured[wallpaperId] = glare
+    }
+    override suspend fun isNightTopUpDone(albumId: String): Boolean = albumId in toppedUp
+    override suspend fun markNightTopUpDone(albumId: String) {
+        toppedUp += albumId
     }
 }

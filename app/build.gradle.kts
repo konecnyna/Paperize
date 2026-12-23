@@ -39,8 +39,8 @@ android {
         applicationId = "com.anthonyla.paperize"
         minSdk = 31
         targetSdk = 37
-        versionCode = 63
-        versionName = "4.3.1-seasonal.2"
+        versionCode = 64
+        versionName = "4.3.1-seasonal.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

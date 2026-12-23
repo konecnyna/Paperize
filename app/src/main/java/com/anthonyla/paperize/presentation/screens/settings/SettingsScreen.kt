@@ -35,6 +35,7 @@ import com.anthonyla.paperize.presentation.common.theme.AppSpacing
 fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToPrivacy: () -> Unit,
+    onNavigateToSeasonal: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
@@ -97,6 +98,15 @@ fun SettingsScreen(
                         text = stringResource(R.string.mode_switch_warning),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            SettingsGroup(title = stringResource(R.string.seasonal_wallpapers)) {
+                SettingsRow(onClick = onNavigateToSeasonal) {
+                    SettingText(
+                        title = stringResource(R.string.seasonal_wallpapers),
+                        description = stringResource(R.string.seasonal_wallpapers_description)
                     )
                 }
             }

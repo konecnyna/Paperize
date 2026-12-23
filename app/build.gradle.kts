@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -44,6 +45,16 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        // Optional default key: -P wins, else the gitignored local.properties. A key entered in the app wins over both.
+        val localProperties = Properties().apply {
+            rootProject.file("local.properties").takeIf { it.exists() }?.reader()?.use(::load)
+        }
+        fun property(name: String) = providers.gradleProperty(name).orNull ?: localProperties.getProperty(name)
+        val unsplashKey = property("paperize.unsplashKey").orEmpty()
+        val unsplashAppName = property("paperize.unsplashAppName") ?: "paperize-seasonal"
+        buildConfigField("String", "UNSPLASH_KEY", "\"$unsplashKey\"")
+        buildConfigField("String", "UNSPLASH_APP_NAME", "\"$unsplashAppName\"")
     }
 
     buildTypes {

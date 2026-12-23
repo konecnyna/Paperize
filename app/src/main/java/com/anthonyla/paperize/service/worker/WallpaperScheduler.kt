@@ -96,6 +96,32 @@ class WallpaperScheduler @Inject constructor(
         )
     }
 
+    /**
+     * Hourly, so a new rule takes over within an hour of midnight. Runs offline too: it only
+     * calls Unsplash when a winning rule's album is empty.
+     */
+    fun scheduleSeasonalSync() {
+        workManager.enqueueUniquePeriodicWork(
+            Constants.WORK_NAME_SEASONAL,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SeasonalSyncWorker>(1, TimeUnit.HOURS).build()
+        )
+    }
+
+    /**
+     * [force] skips the wait after a failed search, for an explicit retry. Never replaces a
+     * running sync: cancelling it mid-download wastes the metered search it already made.
+     */
+    fun syncSeasonsNow(force: Boolean = false) {
+        workManager.enqueueUniqueWork(
+            SEASONAL_NOW_WORK_NAME,
+            if (force) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<SeasonalSyncWorker>()
+                .setInputData(workDataOf(SeasonalSyncWorker.KEY_FORCE to force))
+                .build()
+        )
+    }
+
     /** Refresh daily, with the first run at the next 3 AM. */
     private fun scheduleDailyAlbumRefresh(onlyIfNotScheduled: Boolean) {
         val now = ZonedDateTime.now()
@@ -120,6 +146,7 @@ class WallpaperScheduler @Inject constructor(
     private companion object {
         const val TAG = "WallpaperScheduler"
         const val FOREGROUND_REFRESH_WORK_NAME = "album_refresh_on_foreground"
+        const val SEASONAL_NOW_WORK_NAME = "seasonal_sync_now"
     }
 }
 

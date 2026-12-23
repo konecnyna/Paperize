@@ -42,7 +42,14 @@ import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.anthonyla.paperize.BuildConfig
 import com.anthonyla.paperize.R
+import com.anthonyla.paperize.domain.model.PhotoCredit
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
 import com.anthonyla.paperize.presentation.common.theme.AppSpacing
@@ -59,6 +66,7 @@ fun WallpaperViewScreen(
     val zoomState = rememberZoomState()
     val wallpaperMode by viewModel.wallpaperMode.collectAsStateWithLifecycle()
     val shuffleEnabled by viewModel.shuffleEnabled.collectAsStateWithLifecycle()
+    val credit by viewModel.credit.collectAsStateWithLifecycle()
     var showApplyDialog by rememberSaveable { mutableStateOf(false) }
     var continueFromHere by rememberSaveable { mutableStateOf(false) }
 
@@ -97,30 +105,33 @@ fun WallpaperViewScreen(
             )
         },
         bottomBar = {
-            BottomAppBar(
-                containerColor = Color.Transparent,
-                actions = {
-                    if (wallpaperMode == WallpaperMode.STATIC) {
-                        Button(
-                            onClick = { showApplyDialog = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AppSpacing.large)
-                        ) {
-                            Text(stringResource(R.string.set_wallpaper))
+            Column {
+                credit?.let { PhotoCreditLine(it) }
+                BottomAppBar(
+                    containerColor = Color.Transparent,
+                    actions = {
+                        if (wallpaperMode == WallpaperMode.STATIC) {
+                            Button(
+                                onClick = { showApplyDialog = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = AppSpacing.large)
+                            ) {
+                                Text(stringResource(R.string.set_wallpaper))
+                            }
+                        } else {
+                            Text(
+                                text = stringResource(R.string.individual_wallpaper_static_only),
+                                color = MaterialTheme.colorScheme.surfaceBright,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = AppSpacing.large)
+                            )
                         }
-                    } else {
-                        Text(
-                            text = stringResource(R.string.individual_wallpaper_static_only),
-                            color = MaterialTheme.colorScheme.surfaceBright,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AppSpacing.large)
-                        )
                     }
-                }
-            )
+                )
+            }
         }
     ) { padding ->
         Surface(
@@ -200,4 +211,29 @@ fun WallpaperViewScreen(
             }
         )
     }
+}
+
+/** Unsplash requires crediting the photographer and Unsplash, each linked. */
+@Composable
+private fun PhotoCreditLine(credit: PhotoCredit) {
+    val referral = "?utm_source=${BuildConfig.UNSPLASH_APP_NAME}&utm_medium=referral"
+    val unsplash = "Unsplash"
+    val text = stringResource(R.string.photo_credit, credit.photographer, unsplash)
+    val linkStyle = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
+    val annotated = buildAnnotatedString {
+        append(text)
+        listOf(credit.photographer to credit.photographerUrl, unsplash to credit.photoUrl).forEach { (label, url) ->
+            val start = text.indexOf(label)
+            addLink(LinkAnnotation.Url(url + referral, linkStyle), start, start + label.length)
+        }
+    }
+    Text(
+        text = annotated,
+        color = MaterialTheme.colorScheme.surfaceBright,
+        style = MaterialTheme.typography.bodyMedium,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AppSpacing.large)
+    )
 }

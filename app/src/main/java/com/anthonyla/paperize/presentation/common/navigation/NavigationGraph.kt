@@ -20,6 +20,7 @@ import com.anthonyla.paperize.presentation.screens.folder_view.FolderViewScreen
 import com.anthonyla.paperize.presentation.screens.home.HomeScreen
 import com.anthonyla.paperize.presentation.screens.notification.NotificationPermissionScreen
 import com.anthonyla.paperize.presentation.screens.privacy.PrivacyScreen
+import com.anthonyla.paperize.presentation.screens.seasonal.SeasonalScreen
 import com.anthonyla.paperize.presentation.screens.settings.SettingsScreen
 import com.anthonyla.paperize.presentation.screens.startup.StartupScreen
 import com.anthonyla.paperize.presentation.screens.wallpaper_mode_selection.WallpaperModeSelectionScreen
@@ -133,8 +134,13 @@ fun NavigationGraph(
         composable<SettingsRoute> {
             SettingsScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onNavigateToPrivacy = { navController.navigate(PrivacyRoute) }
+                onNavigateToPrivacy = { navController.navigate(PrivacyRoute) },
+                onNavigateToSeasonal = { navController.navigate(SeasonalRoute) }
             )
+        }
+
+        composable<SeasonalRoute> {
+            SeasonalScreen(onNavigateBack = { navController.popBackStack() })
         }
 
         composable<PrivacyRoute> {

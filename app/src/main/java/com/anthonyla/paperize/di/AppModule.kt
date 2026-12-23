@@ -10,18 +10,23 @@ import com.anthonyla.paperize.data.database.PaperizeDatabase
 import com.anthonyla.paperize.data.repository.AlbumRepositoryImpl
 import com.anthonyla.paperize.data.repository.SettingsRepositoryImpl
 import com.anthonyla.paperize.data.repository.WallpaperRepositoryImpl
+import com.anthonyla.paperize.data.seasonal.SeasonalRepositoryImpl
+import com.anthonyla.paperize.data.seasonal.UnsplashHttpSource
 import com.anthonyla.paperize.data.source.AndroidDocumentSource
 import com.anthonyla.paperize.data.source.AndroidWallpaperRenderer
 import com.anthonyla.paperize.domain.repository.AlbumRepository
+import com.anthonyla.paperize.domain.repository.SeasonalRepository
 import com.anthonyla.paperize.domain.repository.SettingsRepository
 import com.anthonyla.paperize.domain.repository.WallpaperRepository
 import com.anthonyla.paperize.domain.source.DocumentSource
+import com.anthonyla.paperize.domain.source.UnsplashSource
 import com.anthonyla.paperize.domain.source.WallpaperRenderer
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.time.Clock
 import javax.inject.Singleton
 
 @Module
@@ -53,4 +58,13 @@ object AppModule {
 
     @Provides
     fun provideSettingsRepository(repository: SettingsRepositoryImpl): SettingsRepository = repository
+
+    @Provides
+    fun provideSeasonalRepository(repository: SeasonalRepositoryImpl): SeasonalRepository = repository
+
+    @Provides
+    fun provideUnsplashSource(source: UnsplashHttpSource): UnsplashSource = source
+
+    @Provides
+    fun provideClock(): Clock = Clock.systemDefaultZone()
 }

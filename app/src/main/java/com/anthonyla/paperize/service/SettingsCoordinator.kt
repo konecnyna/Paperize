@@ -6,6 +6,7 @@ import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
 import com.anthonyla.paperize.core.runCatchingCancellable
 import com.anthonyla.paperize.domain.model.ScheduleSettings
+import com.anthonyla.paperize.domain.model.isSeasonalAlbum
 import com.anthonyla.paperize.domain.repository.AlbumRepository
 import com.anthonyla.paperize.domain.repository.SettingsRepository
 import com.anthonyla.paperize.domain.repository.WallpaperRepository
@@ -45,6 +46,36 @@ class SettingsCoordinator @Inject constructor(
             val active = settings.activeScreens(mode)
             WallpaperChangeService.changeWallpaper(context, if (ScreenType.BOTH in active) ScreenType.BOTH else screen)
         }
+    }
+
+    /**
+     * Point every screen that shows a seasonal album at [albumId], today's winner. A screen
+     * showing any other album opted out by that pick. Returns the screens to change now:
+     * none while rotation is paused.
+     */
+    suspend fun followSeason(albumId: String): Set<ScreenType> = mutex.withLock {
+        val mode = settingsRepository.getWallpaperMode()
+        fun follows(selected: String?) = isSeasonalAlbum(selected) && selected != albumId
+        val current = settingsRepository.getScheduleSettings()
+        val moved = when (mode) {
+            WallpaperMode.LIVE -> setOfNotNull(ScreenType.LIVE.takeIf { follows(current.liveAlbumId) })
+            WallpaperMode.STATIC -> setOfNotNull(
+                ScreenType.HOME.takeIf { current.homeEnabled && follows(current.homeAlbumId) },
+                ScreenType.LOCK.takeIf { current.lockEnabled && follows(current.lockAlbumId) }
+            )
+        }
+        if (moved.isEmpty()) return@withLock emptySet()
+        val updated = settingsRepository.updateScheduleSettings { settings ->
+            settings.copy(
+                homeAlbumId = if (ScreenType.HOME in moved) albumId else settings.homeAlbumId,
+                lockAlbumId = if (ScreenType.LOCK in moved) albumId else settings.lockAlbumId,
+                liveAlbumId = if (ScreenType.LIVE in moved) albumId else settings.liveAlbumId
+            )
+        }
+        scheduler.updateSchedules(updated, mode)
+        if (!updated.isRotating(mode)) return@withLock emptySet()
+        val active = updated.activeScreens(mode)
+        if (ScreenType.BOTH in active) setOf(ScreenType.BOTH) else moved
     }
 
     /**

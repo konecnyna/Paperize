@@ -2,7 +2,7 @@ package com.anthonyla.paperize.core.constants
 
 object Constants {
     const val DATABASE_NAME = "paperize_database"
-    const val DATABASE_VERSION = 4
+    const val DATABASE_VERSION = 5
 
     const val PREFERENCES_NAME = "paperize_preferences"
 
@@ -14,6 +14,7 @@ object Constants {
     const val WORK_NAME_BOTH = "wallpaper_change_both"
     const val WORK_NAME_LIVE = "wallpaper_change_live"
     const val WORK_NAME_REFRESH = "album_refresh"
+    const val WORK_NAME_SEASONAL = "seasonal_sync"
     const val MAX_WORK_RETRY_ATTEMPTS = 3
 
     const val EXTRA_SCREEN_TYPE = "screen_type"

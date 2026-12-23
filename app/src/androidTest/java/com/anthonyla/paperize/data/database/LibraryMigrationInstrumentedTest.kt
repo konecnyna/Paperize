@@ -76,6 +76,64 @@ class LibraryMigrationInstrumentedTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun seasonalVersionSevenGainsGlareAndKeepsAlbumsRulesAndCredits() = runBlocking {
+        val name = "migration-test-seasonal-7"
+        context.deleteDatabase(name)
+        try {
+            createFromSchema(name, 7)
+            SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.setForeignKeyConstraintsEnabled(true)
+                db.execSQL("INSERT INTO albums (id, name, coverUri, modifiedAt) VALUES ('seasonal-rule', 'Seasonal · Christmas lights', 'content://tree', 1)")
+                db.execSQL("INSERT INTO wallpapers (id, albumId, folderId, uri, fileName, dateModified, displayOrder, addedAt) VALUES ('tree', 'seasonal-rule', NULL, 'content://tree', 'Ann · abc', 5, 0, 42)")
+                db.execSQL("INSERT INTO wallpaper_queue (albumId, wallpaperId, screenType, queuePosition) VALUES ('seasonal-rule', 'tree', 'HOME', 0)")
+                db.execSQL("INSERT INTO wallpaper_current (albumId, screenType, wallpaperId) VALUES ('seasonal-rule', 'HOME', 'tree')")
+                db.execSQL("INSERT INTO seasonal_rules VALUES ('rule', 'christmas lights', '12-20', '12-26', 20, 1)")
+                db.execSQL("INSERT INTO photo_credits VALUES ('tree', 'abc', 'Ann', 'https://unsplash.com/@ann', 'https://unsplash.com/photos/abc')")
+                db.version = 7
+            }
+            val db = Room.databaseBuilder(context, PaperizeDatabase::class.java, name)
+                .addMigrations(*LIBRARY_MIGRATIONS).build()
+            try {
+                assertEquals("Seasonal · Christmas lights", db.albumDao().getAlbumById("seasonal-rule")?.name)
+                assertEquals(listOf("christmas lights"), db.seasonalDao().getRules().first().map { it.query })
+                assertEquals("Ann", db.seasonalDao().getCredit("tree").first()?.photographer)
+                val tree = db.wallpaperDao().getWallpaperById("tree")!!
+                assertEquals("Ann · abc", tree.fileName)
+                assertNull(tree.glare)
+                assertEquals(listOf("tree"), db.wallpaperQueueDao().getQueuedWallpaperIds("seasonal-rule", ScreenType.HOME))
+                assertEquals("tree", db.wallpaperCurrentDao().getCurrentWallpaperFlow("seasonal-rule", ScreenType.HOME).first()?.id)
+                assertEquals(0, db.wallpaperDao().countWithGlareAtMost("seasonal-rule", 0.2f))
+                db.wallpaperDao().setGlare("tree", 0.05f)
+                assertEquals(1, db.wallpaperDao().countWithGlareAtMost("seasonal-rule", 0.2f))
+                db.openHelper.readableDatabase.query("PRAGMA user_version").use { it.moveToFirst(); assertEquals(8, it.getInt(0)) }
+                db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+            } finally { db.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    private fun createFromSchema(name: String, version: Int) {
+        val schema = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("com.anthonyla.paperize.data.database.PaperizeDatabase/$version.json")
+            .bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
+        val path = context.getDatabasePath(name)
+        path.parentFile!!.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(path, null).use { db ->
+            val entities = schema.getJSONArray("entities")
+            for (index in 0 until entities.length()) {
+                val entity = entities.getJSONObject(index)
+                val table = entity.getString("tableName")
+                db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+                val indices = entity.optJSONArray("indices")
+                if (indices != null) for (i in 0 until indices.length()) {
+                    db.execSQL(indices.getJSONObject(i).getString("createSql").replace("\${TABLE_NAME}", table))
+                }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (index in 0 until setup.length()) db.execSQL(setup.getString(index))
+            db.version = version
+        }
+    }
+
     private fun createLegacyDatabase(name: String, version: Int) {
         val schema = InstrumentationRegistry.getInstrumentation().context.assets
             .open("com.anthonyla.paperize.data.database.PaperizeDatabase/${maxOf(version, 4)}.json")

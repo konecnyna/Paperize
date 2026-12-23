@@ -38,8 +38,8 @@ android {
         applicationId = "com.anthonyla.paperize"
         minSdk = 31
         targetSdk = 37
-        versionCode = 61
-        versionName = "4.3.1"
+        versionCode = 62
+        versionName = "4.3.1-seasonal.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

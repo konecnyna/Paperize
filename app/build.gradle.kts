@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.kotlinCompose)
@@ -37,10 +39,19 @@ android {
         applicationId = "com.anthonyla.paperize"
         minSdk = 31
         targetSdk = 37
-        versionCode = 61
-        versionName = "4.3.1"
+        versionCode = 63
+        versionName = "4.3.1-seasonal.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        val localProperties = Properties().apply {
+            rootProject.file("local.properties").takeIf { it.exists() }?.reader()?.use(::load)
+        }
+        fun property(name: String) = providers.gradleProperty(name).orNull ?: localProperties.getProperty(name)
+        val unsplashKey = property("paperize.unsplashKey").orEmpty()
+        val unsplashAppName = property("paperize.unsplashAppName") ?: "paperize-seasonal"
+        buildConfigField("String", "UNSPLASH_KEY", "\"$unsplashKey\"")
+        buildConfigField("String", "UNSPLASH_APP_NAME", "\"$unsplashAppName\"")
     }
 
     buildTypes {
@@ -62,6 +73,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     androidResources {
@@ -148,4 +160,5 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
     implementation(libs.kotlinx.serialization.core)
+    implementation(libs.kotlinx.serialization.json)
 }

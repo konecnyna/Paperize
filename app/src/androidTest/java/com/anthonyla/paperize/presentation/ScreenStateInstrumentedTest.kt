@@ -31,6 +31,7 @@ import com.anthonyla.paperize.presentation.screens.settings.SettingsViewModel
 import com.anthonyla.paperize.presentation.screens.wallpaper_mode_selection.WallpaperModeSelectionScreen
 import com.anthonyla.paperize.presentation.screens.wallpaper_view.WallpaperViewScreen
 import com.anthonyla.paperize.presentation.screens.wallpaper_view.WallpaperViewViewModel
+import com.anthonyla.paperize.seasonalRepositoryWithoutCredits
 import com.anthonyla.paperize.service.worker.WallpaperScheduler
 import com.anthonyla.paperize.testAlbum
 import java.lang.reflect.Proxy
@@ -64,7 +65,7 @@ class ScreenStateInstrumentedTest {
 
     @Test fun settingsOfferNoModeSwitchUntilTheModeLoads() {
         val viewModel = SettingsViewModel(settings, coordinator)
-        setContent { SettingsScreen(onNavigateBack = {}, onNavigateToPrivacy = {}, viewModel = viewModel) }
+        setContent { SettingsScreen(onNavigateBack = {}, onNavigateToPrivacy = {}, onNavigateToSeasonal = {}, viewModel = viewModel) }
 
         node(R.string.mode_static).assertDoesNotExist()
         node(R.string.switch_button).assertIsNotEnabled()
@@ -77,7 +78,7 @@ class ScreenStateInstrumentedTest {
     @Test fun viewerOffersNothingUntilTheModeLoads() {
         val viewModel = WallpaperViewViewModel(
             SavedStateHandle(mapOf("wallpaperId" to "id", "wallpaperUri" to "", "wallpaperName" to "name")),
-            settings, unused()
+            settings, seasonalRepositoryWithoutCredits(), unused()
         )
         setContent { WallpaperViewScreen(onNavigateBack = {}, viewModel = viewModel) }
 
@@ -97,7 +98,7 @@ class ScreenStateInstrumentedTest {
         val viewModel = SettingsViewModel(settings, coordinator)
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            SettingsScreen(onNavigateBack = {}, onNavigateToPrivacy = {}, viewModel = viewModel)
+            SettingsScreen(onNavigateBack = {}, onNavigateToPrivacy = {}, onNavigateToSeasonal = {}, viewModel = viewModel)
         }
 
         node(R.string.switch_button).performClick()

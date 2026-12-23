@@ -4,6 +4,9 @@ import com.anthonyla.paperize.domain.model.Album
 import com.anthonyla.paperize.domain.model.AlbumSummary
 import com.anthonyla.paperize.domain.model.Folder
 import com.anthonyla.paperize.domain.model.Wallpaper
+import com.anthonyla.paperize.domain.repository.SeasonalRepository
+import java.lang.reflect.Proxy
+import kotlinx.coroutines.flow.flowOf
 
 fun testAlbum(id: String) =
     Album(id = id, name = "", coverUri = null, wallpapers = emptyList(), folders = emptyList())
@@ -24,3 +27,8 @@ fun testWallpaper(
 ) = Wallpaper(
     id = id, albumId = albumId, folderId = folderId, uri = uri, fileName = "", dateModified = 0L, displayOrder = displayOrder
 )
+
+fun seasonalRepositoryWithoutCredits(): SeasonalRepository =
+    Proxy.newProxyInstance(SeasonalRepository::class.java.classLoader, arrayOf(SeasonalRepository::class.java)) { _, method, _ ->
+        if (method.name == "getCredit") flowOf(null) else error(method.name)
+    } as SeasonalRepository

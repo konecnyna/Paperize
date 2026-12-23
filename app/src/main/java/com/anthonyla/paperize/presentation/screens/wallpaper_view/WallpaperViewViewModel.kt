@@ -7,6 +7,7 @@ import androidx.navigation.toRoute
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
 import com.anthonyla.paperize.domain.platform.WallpaperActions
+import com.anthonyla.paperize.domain.repository.SeasonalRepository
 import com.anthonyla.paperize.domain.repository.SettingsRepository
 import com.anthonyla.paperize.presentation.common.navigation.WallpaperViewRoute
 import com.anthonyla.paperize.presentation.common.stateWhileSubscribed
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.map
 class WallpaperViewViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     settingsRepository: SettingsRepository,
+    seasonalRepository: SeasonalRepository,
     private val actions: WallpaperActions
 ) : ViewModel() {
     private val route = savedStateHandle.toRoute<WallpaperViewRoute>()
@@ -32,6 +34,8 @@ class WallpaperViewViewModel @Inject constructor(
     val shuffleEnabled = settingsRepository.getScheduleSettingsFlow()
         .map<_, Boolean?> { it.shuffleEnabled }
         .stateWhileSubscribed(viewModelScope, null)
+
+    val credit = seasonalRepository.getCredit(route.wallpaperId).stateWhileSubscribed(viewModelScope, null)
 
     fun applyTo(screenType: ScreenType, startSequenceHere: Boolean) {
         actions.apply(route.wallpaperId, screenType, startSequenceHere)

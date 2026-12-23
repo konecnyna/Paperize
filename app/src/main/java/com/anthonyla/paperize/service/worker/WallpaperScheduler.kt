@@ -6,6 +6,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
 import com.anthonyla.paperize.domain.model.ScheduleSettings
@@ -24,6 +25,8 @@ internal const val WORK_NAME_BOTH = "wallpaper_change_both"
 internal const val WORK_NAME_LIVE = "wallpaper_change_live"
 internal const val WORK_NAME_REFRESH = "album_refresh"
 private const val WORK_NAME_FOREGROUND_REFRESH = "album_refresh_on_foreground"
+internal const val WORK_NAME_SEASONAL = "seasonal_sync"
+private const val WORK_NAME_SEASONAL_NOW = "seasonal_sync_now"
 
 @Singleton
 class WallpaperScheduler @Inject constructor(
@@ -87,6 +90,32 @@ class WallpaperScheduler @Inject constructor(
             WORK_NAME_FOREGROUND_REFRESH,
             ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<AlbumRefreshWorker>().build()
+        )
+    }
+
+    /**
+     * Hourly, so a new rule takes over within an hour of midnight. Runs offline too: it only
+     * calls Unsplash when a winning rule's album is empty.
+     */
+    fun scheduleSeasonalSync() {
+        workManager.enqueueUniquePeriodicWork(
+            WORK_NAME_SEASONAL,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SeasonalSyncWorker>(1, TimeUnit.HOURS).build()
+        )
+    }
+
+    /**
+     * [force] skips the wait after a failed search, for an explicit retry. Never replaces a
+     * running sync: cancelling it mid-download wastes the metered search it already made.
+     */
+    fun syncSeasonsNow(force: Boolean = false) {
+        workManager.enqueueUniqueWork(
+            WORK_NAME_SEASONAL_NOW,
+            if (force) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<SeasonalSyncWorker>()
+                .setInputData(workDataOf(SeasonalSyncWorker.KEY_FORCE to force))
+                .build()
         )
     }
 

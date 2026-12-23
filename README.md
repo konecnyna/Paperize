@@ -35,7 +35,7 @@
 
 ## Getting started
 
-Paperize is an Android app that changes your home and lock screen wallpaper on a schedule, from albums you build out of your own images and folders. It works offline: albums and settings stay on your device, and Paperize has no internet permission ([privacy policy](https://anthonyy232.github.io/Paperize/#privacy)).
+Paperize is an Android app that changes your home and lock screen wallpaper on a schedule, from albums you build out of your own images and folders. Albums and settings stay on your device. Paperize uses the internet only to search and download Unsplash photos for seasonal wallpapers, sending your access key and the rule's search ([privacy policy](https://anthonyy232.github.io/Paperize/#privacy)).
 
 1. On first launch, choose **Static Mode** or **Live Wallpaper Mode**.
 2. In **Library**, tap **+** to create an album, then add images or a folder to it. Paperize reads JPG, PNG, WEBP, AVIF, HEIC/HEIF, BMP, GIF and TIFF.
@@ -57,6 +57,26 @@ Brightness, blur, vignette and a gray filter each have a strength slider and sep
 **Live wallpaper mode** runs Paperize as a live wallpaper showing one album on both screens, with a crossfade between wallpapers, **Double-Tap to Change**, **Change on Screen Off**, a **Parallax Effect** if your launcher supports it, and intervals down to 1 minute (under 15 minutes only while the wallpaper is visible).
 
 Switching modes in Settings resets your albums, wallpapers and settings.
+
+## Seasonal wallpapers
+
+Paperize can fill albums from [Unsplash](https://unsplash.com) by date. Each rule has an Unsplash search, a window of days (`MM-DD` to `MM-DD`, which may cross New Year), a priority and an on/off switch. On any day the shortest window covering it wins, then the higher priority; seasons are the long windows underneath the holidays. With no matching rule, the last season carries on.
+
+1. Open **Settings → Seasonal wallpapers** and save your Unsplash access key, unless the build already includes one.
+2. Wait for the "Seasonal ·" album of today's rule to appear in the Library, then pick it for the home screen, lock screen or live wallpaper.
+3. Turn on wallpaper changing as usual.
+
+A screen showing a "Seasonal ·" album moves to the next rule's album within an hour of it starting, and changes wallpaper straight away. Picking any other album for a screen stops it following. Today's and tomorrow's albums are downloaded ahead, so a holiday starts even offline; everyday rotation never needs the network. A failed download leaves the current album in place, shows the reason on the Seasonal screen and retries after 6 hours, or straight away with **Download now**.
+
+Rules can be added, edited, switched off and deleted on the same screen, and exported or imported as JSON:
+
+```json
+[{"query": "fourth of july fireworks", "from": "07-03", "to": "07-04", "priority": 20, "enabled": true}]
+```
+
+Importing replaces all rules. A rule with the same search and days keeps its downloaded photos. Albums of rules that ended more than a week ago are deleted. Tap a photo in a seasonal album for its photographer credit.
+
+To build in a default Unsplash access key, add `paperize.unsplashKey=<key>` to `local.properties` or pass `-Ppaperize.unsplashKey=<key>`. Anyone with the APK can read a built-in key; a key saved in the app replaces it.
 
 ## Install
 

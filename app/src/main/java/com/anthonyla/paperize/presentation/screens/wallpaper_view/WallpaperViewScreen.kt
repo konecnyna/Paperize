@@ -38,7 +38,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -47,9 +52,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.anthonyla.paperize.BuildConfig
 import com.anthonyla.paperize.R
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
+import com.anthonyla.paperize.domain.model.PhotoCredit
 import com.anthonyla.paperize.presentation.common.theme.AppSpacing
 import net.engawapg.lib.zoomable.rememberZoomState
 import net.engawapg.lib.zoomable.zoomable
@@ -62,6 +69,7 @@ fun WallpaperViewScreen(
 ) {
     val zoomState = rememberZoomState()
     val wallpaperMode by viewModel.wallpaperMode.collectAsStateWithLifecycle()
+    val credit by viewModel.credit.collectAsStateWithLifecycle()
     val shuffleEnabled by viewModel.shuffleEnabled.collectAsStateWithLifecycle()
     var showApplyDialog by rememberSaveable { mutableStateOf(false) }
     var continueFromHere by rememberSaveable { mutableStateOf(false) }
@@ -103,30 +111,33 @@ fun WallpaperViewScreen(
             )
         },
         bottomBar = {
-            BottomAppBar(
-                containerColor = Color.Transparent,
-                contentColor = Color.White,
-                actions = {
-                    when (wallpaperMode) {
-                        WallpaperMode.STATIC -> Button(
-                            onClick = { showApplyDialog = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AppSpacing.large)
-                        ) {
-                            Text(stringResource(R.string.set_wallpaper))
+            Column {
+                credit?.let { PhotoCreditLine(it) }
+                BottomAppBar(
+                    containerColor = Color.Transparent,
+                    contentColor = Color.White,
+                    actions = {
+                        when (wallpaperMode) {
+                            WallpaperMode.STATIC -> Button(
+                                onClick = { showApplyDialog = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = AppSpacing.large)
+                            ) {
+                                Text(stringResource(R.string.set_wallpaper))
+                            }
+                            WallpaperMode.LIVE -> Text(
+                                text = stringResource(R.string.individual_wallpaper_static_only),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = AppSpacing.large)
+                            )
+                            null -> {}
                         }
-                        WallpaperMode.LIVE -> Text(
-                            text = stringResource(R.string.individual_wallpaper_static_only),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AppSpacing.large)
-                        )
-                        null -> {}
                     }
-                }
-            )
+                )
+            }
         }
     ) { padding ->
         Surface(
@@ -221,4 +232,29 @@ private fun LightBarIconsWhileResumed(themeColors: ColorScheme) {
             controller.isAppearanceLightNavigationBars = themeLightBars
         }
     }
+}
+
+/** Unsplash requires crediting the photographer and Unsplash, each linked. */
+@Composable
+private fun PhotoCreditLine(credit: PhotoCredit) {
+    val referral = "?utm_source=${BuildConfig.UNSPLASH_APP_NAME}&utm_medium=referral"
+    val unsplash = "Unsplash"
+    val text = stringResource(R.string.photo_credit, credit.photographer, unsplash)
+    val linkStyle = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
+    val annotated = buildAnnotatedString {
+        append(text)
+        listOf(credit.photographer to credit.photographerUrl, unsplash to credit.photoUrl).forEach { (label, url) ->
+            val start = text.indexOf(label)
+            addLink(LinkAnnotation.Url(url + referral, linkStyle), start, start + label.length)
+        }
+    }
+    Text(
+        text = annotated,
+        color = Color.White,
+        style = MaterialTheme.typography.bodyMedium,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AppSpacing.large)
+    )
 }

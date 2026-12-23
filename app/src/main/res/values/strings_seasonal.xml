@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fork-only strings: outside the Crowdin-synced strings.xml, so they stay English. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="seasonal_wallpapers">Seasonal wallpapers</string>
+  <string name="seasonal_wallpapers_description">Unsplash photos that follow the seasons and holidays</string>
+  <string name="seasonal_how_to">Pick a “Seasonal ·” album for a screen to make it follow the season. Picking any other album stops that screen following.</string>
+  <string name="unsplash_access_key">Unsplash access key</string>
+  <string name="unsplash_key_source_app">Using the key saved here.</string>
+  <string name="unsplash_key_source_build">Using the key built into this app. A key saved here replaces it.</string>
+  <string name="unsplash_key_missing">No key: seasonal albums cannot download photos.</string>
+  <string name="download_now">Download now</string>
+  <string name="seasonal_today">Today: %1$s</string>
+  <string name="seasonal_no_rule">No rule is enabled.</string>
+  <string name="seasonal_status_ready">Photos for “%1$s” are ready.</string>
+  <string name="seasonal_status_no_key">Add an Unsplash access key to download photos for “%1$s”.</string>
+  <string name="seasonal_status_network">Could not reach Unsplash for “%1$s”. Showing photos already downloaded.</string>
+  <string name="seasonal_status_http">Unsplash refused the search for “%1$s” (HTTP %2$d). Check the access key.</string>
+  <string name="seasonal_status_rate_limited">Unsplash rate limit reached while searching “%1$s”. Retrying later.</string>
+  <string name="seasonal_status_no_results">Unsplash found no new photos for “%1$s”.</string>
+  <string name="seasonal_rules">Rules</string>
+  <string name="seasonal_rules_description">The shortest window covering today wins; on a tie, the higher priority.</string>
+  <string name="add_rule">Add rule</string>
+  <string name="edit_rule">Edit rule</string>
+  <string name="delete_rule">Delete</string>
+  <string name="rule_query">Unsplash search</string>
+  <string name="rule_from">From (MM-DD)</string>
+  <string name="rule_to">To (MM-DD)</string>
+  <string name="rule_priority">Priority</string>
+  <string name="rule_window">%1$s to %2$s · priority %3$d</string>
+  <string name="rule_invalid">Enter a search, MM-DD days and a whole-number priority.</string>
+  <string name="import_rules">Import</string>
+  <string name="export_rules">Export</string>
+  <string name="rules_imported">Rules imported.</string>
+  <string name="rules_exported">Rules exported.</string>
+  <string name="rules_import_failed">Could not import rules: %1$s</string>
+  <string name="rules_export_failed">Could not export rules.</string>
+  <string name="photo_credit">Photo by %1$s on %2$s</string>
+</resources>

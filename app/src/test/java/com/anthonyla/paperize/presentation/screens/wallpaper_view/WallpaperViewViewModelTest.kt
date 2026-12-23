@@ -3,6 +3,7 @@ package com.anthonyla.paperize.presentation.screens.wallpaper_view
 import androidx.lifecycle.SavedStateHandle
 import androidx.navigation.toRoute
 import com.anthonyla.paperize.domain.model.ScheduleSettings
+import com.anthonyla.paperize.domain.repository.SeasonalRepository
 import com.anthonyla.paperize.domain.repository.SettingsRepository
 import com.anthonyla.paperize.presentation.ViewModelTestRule
 import com.anthonyla.paperize.presentation.common.navigation.WallpaperViewRoute
@@ -35,7 +36,8 @@ class WallpaperViewViewModelTest {
         val savedState = SavedStateHandle()
         mockkStatic("androidx.navigation.SavedStateHandleKt")
         every { savedState.toRoute<WallpaperViewRoute>() } returns WallpaperViewRoute("id", "", "")
-        val viewModel = WallpaperViewViewModel(savedState, settings, mockk())
+        val seasonal = mockk<SeasonalRepository> { every { getCredit("id") } returns emptyFlow() }
+        val viewModel = WallpaperViewViewModel(savedState, settings, seasonal, mockk())
         viewModelRule.store.put("viewer", viewModel)
 
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.shuffleEnabled.collect() }

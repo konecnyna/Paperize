@@ -37,6 +37,7 @@ class LibraryMigrationInstrumentedTest {
                     assertEquals(listOf("image"), db.wallpaperQueueDao().getQueuedWallpaperIds("album", ScreenType.HOME))
                     assertEquals(if (version >= 3) "image" else null, db.wallpaperCurrentDao().getCurrentWallpaperFlow("album", ScreenType.HOME).first()?.id)
                     assertEquals(if (version >= 5) listOf("content://removed") else emptyList(), db.excludedWallpaperDao().getExcludedUris("folder"))
+                    assertTrue(db.seasonalDao().getRules().first().isEmpty())
                     db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
                     db.albumDao().deleteAlbum("album")
                     assertNull(db.wallpaperDao().getWallpaperById("image"))
@@ -44,6 +45,35 @@ class LibraryMigrationInstrumentedTest {
                 } finally { db.close() }
             } finally { context.deleteDatabase(name) }
         }
+    }
+
+    @Test fun seasonalVersionFiveKeepsRulesCreditsAndLibrary() = runBlocking {
+        val name = "migration-test-seasonal-5"
+        context.deleteDatabase(name)
+        try {
+            createLegacyDatabase(name, 4)
+            SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.setForeignKeyConstraintsEnabled(true)
+                db.execSQL("CREATE TABLE IF NOT EXISTS `seasonal_rules` (`id` TEXT NOT NULL, `query` TEXT NOT NULL, `fromDay` TEXT NOT NULL, `toDay` TEXT NOT NULL, `priority` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `photo_credits` (`wallpaperId` TEXT NOT NULL, `unsplashId` TEXT NOT NULL, `photographer` TEXT NOT NULL, `photographerUrl` TEXT NOT NULL, `photoUrl` TEXT NOT NULL, PRIMARY KEY(`wallpaperId`), FOREIGN KEY(`wallpaperId`) REFERENCES `wallpapers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("INSERT INTO seasonal_rules VALUES ('rule', 'christmas lights', '12-20', '12-26', 20, 1)")
+                db.execSQL("INSERT INTO photo_credits VALUES ('image', 'abc', 'Ann', 'https://unsplash.com/@ann', 'https://unsplash.com/photos/abc')")
+                db.version = 5
+            }
+            val db = Room.databaseBuilder(context, PaperizeDatabase::class.java, name)
+                .addMigrations(*LIBRARY_MIGRATIONS).build()
+            try {
+                assertEquals(listOf("christmas lights"), db.seasonalDao().getRules().first().map { it.query })
+                assertEquals("Ann", db.seasonalDao().getCredit("image").first()?.photographer)
+                assertEquals("photo.jpg", db.wallpaperDao().getWallpaperById("image")?.fileName)
+                assertEquals(listOf("image"), db.wallpaperQueueDao().getQueuedWallpaperIds("album", ScreenType.HOME))
+                assertTrue(db.excludedWallpaperDao().getExcludedUris("folder").isEmpty())
+                db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+                db.albumDao().deleteAlbum("album")
+                assertNull(db.seasonalDao().getCredit("image").first())
+                assertEquals(1, db.seasonalDao().getRules().first().size)
+            } finally { db.close() }
+        } finally { context.deleteDatabase(name) }
     }
 
     private fun createLegacyDatabase(name: String, version: Int) {

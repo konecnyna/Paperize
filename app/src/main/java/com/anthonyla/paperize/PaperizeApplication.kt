@@ -51,5 +51,7 @@ class PaperizeApplication : Application(), Configuration.Provider, DefaultLifecy
 
     override fun onStart(owner: LifecycleOwner) {
         wallpaperScheduler.refreshAlbumsNow()
+        wallpaperScheduler.scheduleSeasonalSync()
+        wallpaperScheduler.syncSeasonsNow()
     }
 }

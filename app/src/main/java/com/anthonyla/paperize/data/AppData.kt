@@ -20,6 +20,10 @@ class AppData private constructor(context: Context) {
         PreferenceDataStoreFactory.create { context.preferencesDataStoreFile(PREFERENCES_NAME) }
     }
 
+    val seasonal: DataStore<Preferences> by lazy {
+        PreferenceDataStoreFactory.create { context.preferencesDataStoreFile(SEASONAL_PREFERENCES_NAME) }
+    }
+
     companion object {
         @Volatile private var opened: AppData? = null
 

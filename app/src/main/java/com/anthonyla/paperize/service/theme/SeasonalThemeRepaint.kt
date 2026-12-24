@@ -17,17 +17,22 @@ fun themeRepaintScreens(settings: ScheduleSettings, mode: WallpaperMode): Set<Sc
     if (!settings.enableChanger) emptySet()
     else settings.activeScreens(mode).filterTo(LinkedHashSet()) { isSeasonalAlbum(settings.albumId(it)) }
 
+fun themeRepaintSkip(settings: ScheduleSettings, mode: WallpaperMode): ThemeOutcome =
+    if (!settings.enableChanger) ThemeOutcome.ChangerOff
+    else ThemeOutcome.NoSeasonalAlbum(settings.activeScreens(mode).mapNotNull { settings.albumId(it) }.distinct())
+
 class SeasonalThemeRepaint @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val seasonal: SeasonalRepository,
     private val changeLock: WallpaperChangeLock,
     private val liveReload: LiveWallpaperReload
 ) : ThemeRepainter {
-    override suspend fun repaint() {
-        if (!seasonal.getNightSettings().first().nightAware) return
+    override suspend fun repaint(): ThemeOutcome {
+        if (!seasonal.getNightSettings().first().nightAware) return ThemeOutcome.NightAwareOff
         val settings = settingsRepository.getScheduleSettings()
-        val screens = themeRepaintScreens(settings, settingsRepository.getWallpaperMode())
-        if (screens.isEmpty()) return
+        val mode = settingsRepository.getWallpaperMode()
+        val screens = themeRepaintScreens(settings, mode)
+        if (screens.isEmpty()) return themeRepaintSkip(settings, mode)
         Log.i(TAG, "Theme changed: repainting $screens")
         changeLock.withController { controller ->
             for (screen in screens) {
@@ -39,6 +44,7 @@ class SeasonalThemeRepaint @Inject constructor(
                     .onFailure { Log.e(TAG, "Could not repaint $screen after a theme change", it) }
             }
         }
+        return ThemeOutcome.Repainted(screens)
     }
 
     private companion object {

@@ -68,7 +68,7 @@ class PaperizeLiveWallpaperService : GLWallpaperService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         engines.forEach { it.requestRender() }
-        themeReceiver.onConfigurationChanged()
+        themeReceiver.onConfigurationChanged(newConfig)
     }
 
     override fun onCreateEngine(): Engine {

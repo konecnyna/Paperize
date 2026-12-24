@@ -58,7 +58,7 @@ class SeasonalThemeRepaintTest {
     @After fun tearDown() = unmockkStatic(Log::class)
 
     @Test fun `a theme repaint changes both static screens once and touches nothing else`() = runTest {
-        repaint.repaint()
+        assertEquals(ThemeOutcome.Repainted(setOf(ScreenType.BOTH)), repaint.repaint())
         coVerify(exactly = 1) { controller.change(ScreenType.BOTH, settings) }
         confirmVerified(controller)
     }
@@ -68,23 +68,37 @@ class SeasonalThemeRepaintTest {
         settings = settings.copy(liveAlbumId = seasonalAlbum)
         val reload = launch { assertEquals(LiveReload.THEME, liveReload.requests.first()) }
         runCurrent()
-        repaint.repaint()
+        assertEquals("repainted:LIVE", repaint.repaint().code)
         reload.join()
         coVerify(exactly = 0) { controller.change(any(), any()) }
     }
 
-    @Test fun `albums the user made are not repainted on a theme change`() = runTest {
+    @Test fun `albums the user made are not repainted and the skip names the album it saw`() = runTest {
         settings = settings.copy(homeAlbumId = "family", lockAlbumId = "family")
-        repaint.repaint()
+        assertEquals("skipped:no-seasonal-album:family", repaint.repaint().code)
         coVerify(exactly = 0) { controller.change(any(), any()) }
     }
 
-    @Test fun `nothing repaints while the changer is off or dark wallpapers are off`() = runTest {
+    @Test fun `a live wallpaper on a user album names the live album it saw`() = runTest {
+        mode = WallpaperMode.LIVE
+        settings = settings.copy(liveAlbumId = "family")
+        assertEquals(ThemeOutcome.NoSeasonalAlbum(listOf("family")), repaint.repaint())
+    }
+
+    @Test fun `no album on screen is a no seasonal album skip with none seen`() = runTest {
+        mode = WallpaperMode.LIVE
+        assertEquals("skipped:no-seasonal-album:none", repaint.repaint().code)
+    }
+
+    @Test fun `the changer off is its own skip`() = runTest {
         settings = settings.copy(enableChanger = false)
-        repaint.repaint()
-        settings = settings.copy(enableChanger = true)
+        assertEquals(ThemeOutcome.ChangerOff, repaint.repaint())
+        coVerify(exactly = 0) { controller.change(any(), any()) }
+    }
+
+    @Test fun `dark wallpapers off is its own skip`() = runTest {
         night.value = NightSettings(nightAware = false)
-        repaint.repaint()
+        assertEquals(ThemeOutcome.NightAwareOff, repaint.repaint())
         coVerify(exactly = 0) { controller.change(any(), any()) }
     }
 

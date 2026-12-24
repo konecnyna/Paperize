@@ -24,6 +24,7 @@ import com.anthonyla.paperize.domain.repository.SeasonalRepository
 import com.anthonyla.paperize.domain.repository.SettingsRepository
 import com.anthonyla.paperize.domain.usecase.SettingsCoordinator
 import com.anthonyla.paperize.presentation.common.stateWhileSubscribed
+import com.anthonyla.paperize.service.theme.ThemeEventLog
 import com.anthonyla.paperize.service.worker.WallpaperScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -46,6 +47,7 @@ class SeasonalViewModel @Inject constructor(
     private val scheduler: WallpaperScheduler,
     private val coordinator: SettingsCoordinator,
     settingsRepository: SettingsRepository,
+    themeEventLog: ThemeEventLog,
     clock: Clock
 ) : ViewModel() {
     private val today = LocalDate.now(clock)
@@ -57,6 +59,7 @@ class SeasonalViewModel @Inject constructor(
     val nightSettings = seasonal.getNightSettings().stateWhileSubscribed(viewModelScope, NightSettings())
     val cadence = settingsRepository.getScheduleSettingsFlow().stateWhileSubscribed(viewModelScope, ScheduleSettings())
     val bufferTarget = seasonal.getBufferTarget().stateWhileSubscribed(viewModelScope, DEFAULT_BUFFER_TARGET)
+    val lastThemeEvent = themeEventLog.last.stateWhileSubscribed(viewModelScope, null)
     val hasBuildKey = BuildConfig.UNSPLASH_KEY.isNotBlank()
 
     private val _message = MutableStateFlow<String?>(null)

@@ -57,6 +57,7 @@ import com.anthonyla.paperize.presentation.common.components.SettingText
 import com.anthonyla.paperize.presentation.common.components.SettingsGroup
 import com.anthonyla.paperize.presentation.common.components.SettingsRow
 import com.anthonyla.paperize.presentation.common.theme.AppSpacing
+import com.anthonyla.paperize.service.theme.themeEventText
 import java.time.LocalTime
 import java.time.MonthDay
 import java.time.format.DateTimeFormatter
@@ -72,6 +73,7 @@ fun SeasonalScreen(
     val todayRule by viewModel.todayRule.collectAsStateWithLifecycle()
     val userKey by viewModel.userKey.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val lastThemeEvent by viewModel.lastThemeEvent.collectAsStateWithLifecycle()
     val nightSettings by viewModel.nightSettings.collectAsStateWithLifecycle()
     val cadence by viewModel.cadence.collectAsStateWithLifecycle()
     val bufferTarget by viewModel.bufferTarget.collectAsStateWithLifecycle()
@@ -115,6 +117,9 @@ fun SeasonalScreen(
                     )
                     status?.let {
                         Text(statusText(context, it), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    lastThemeEvent?.let {
+                        Text(themeEventText(context, it), style = MaterialTheme.typography.bodyMedium)
                     }
                     Text(
                         text = stringResource(R.string.seasonal_how_to),

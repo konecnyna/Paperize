@@ -70,4 +70,18 @@
   <string name="glare_day">Day</string>
   <string name="daily_pair_note">Seasonal albums change at %1$s and %2$s. Set the times in Seasonal wallpapers.</string>
   <string name="live_wallpaper_needed_to_finish_switch">Set Paperize as the live wallpaper to finish switching to Live mode.</string>
+  <string name="theme_last_event">Last theme flip: %1$s → %2$s, %3$s</string>
+  <string name="theme_to_dark">dark</string>
+  <string name="theme_to_light">light</string>
+  <string name="theme_repainted">repainted %1$s</string>
+  <string name="theme_screen_home">Home</string>
+  <string name="theme_screen_lock">Lock</string>
+  <string name="theme_screen_both">Home and lock</string>
+  <string name="theme_screen_live">Live</string>
+  <string name="theme_skipped_no_change">skipped, the theme had not changed</string>
+  <string name="theme_skipped_no_flip">skipped, the theme flipped back before it settled</string>
+  <string name="theme_skipped_night_aware_off">skipped, “Dark wallpaper in dark mode” is off</string>
+  <string name="theme_skipped_changer_off">skipped, the wallpaper changer is off</string>
+  <string name="theme_skipped_no_seasonal_album">skipped, no seasonal album is on screen (album: %1$s)</string>
+  <string name="theme_skipped_no_album">skipped, no album is on screen</string>
 </resources>

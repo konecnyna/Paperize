@@ -92,11 +92,15 @@ class SettingsRepositoryImpl @Inject constructor(
     override fun getWallpaperModeFlow(): Flow<WallpaperMode> =
         dataStore.data.map { WallpaperMode.fromString(it[WALLPAPER_MODE]) }
 
-    override suspend fun resetScheduleForMode(mode: WallpaperMode) {
-        dataStore.edit { prefs ->
-            prefs.writeScheduleSettings(ScheduleSettings())
+    override suspend fun switchWallpaperMode(
+        mode: WallpaperMode,
+        transform: (ScheduleSettings) -> ScheduleSettings
+    ): ScheduleSettings {
+        val updated = dataStore.edit { prefs ->
+            prefs.writeScheduleSettings(transform(scheduleSettings(prefs)))
             prefs[WALLPAPER_MODE] = mode.name
         }
+        return scheduleSettings(updated)
     }
 
     override suspend fun getScheduleSettings(): ScheduleSettings = getScheduleSettingsFlow().first()

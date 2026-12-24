@@ -1,10 +1,5 @@
 package com.anthonyla.paperize.presentation.screens.home
 
-import android.app.WallpaperManager
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,10 +44,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anthonyla.paperize.R
 import com.anthonyla.paperize.presentation.common.components.SnackbarMessageEffect
-import com.anthonyla.paperize.presentation.common.startFirstAvailable
+import com.anthonyla.paperize.presentation.common.openLiveWallpaperPicker
 import com.anthonyla.paperize.presentation.screens.library.LibraryScreen
 import com.anthonyla.paperize.presentation.screens.wallpaper.WallpaperScreen
-import com.anthonyla.paperize.service.livewallpaper.PaperizeLiveWallpaperService
 import kotlinx.coroutines.launch
 
 private class HomeTab(
@@ -197,7 +191,7 @@ fun HomeScreen(
                 Button(
                     onClick = {
                         viewModel.dismissLiveWallpaperPrompt()
-                        openLiveWallpaperPicker(context)
+                        context.openLiveWallpaperPicker()
                     }
                 ) {
                     Text(stringResource(R.string.open_wallpaper_picker))
@@ -210,15 +204,4 @@ fun HomeScreen(
             }
         )
     }
-}
-
-private fun openLiveWallpaperPicker(context: Context) {
-    context.startFirstAvailable(
-        Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
-            WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-            ComponentName(context, PaperizeLiveWallpaperService::class.java)
-        ),
-        Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER),
-        Intent(Settings.ACTION_SETTINGS)
-    )
 }

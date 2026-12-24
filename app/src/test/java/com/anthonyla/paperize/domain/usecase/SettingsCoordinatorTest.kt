@@ -2,6 +2,8 @@ package com.anthonyla.paperize.domain.usecase
 
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
+import com.anthonyla.paperize.domain.model.DailyPair
+import com.anthonyla.paperize.domain.model.SEASONAL_ALBUM_PREFIX
 import com.anthonyla.paperize.domain.model.ScheduleSettings
 import com.anthonyla.paperize.domain.platform.RotationScheduler
 import com.anthonyla.paperize.domain.platform.ScheduleUpdate
@@ -9,12 +11,14 @@ import com.anthonyla.paperize.domain.platform.WallpaperActions
 import com.anthonyla.paperize.domain.repository.AlbumRepository
 import com.anthonyla.paperize.domain.repository.SettingsRepository
 import com.anthonyla.paperize.domain.repository.WallpaperRepository
+import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.time.LocalTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -47,6 +51,12 @@ class SettingsCoordinatorTest {
         coEvery { settings.getScheduleSettings() } answers { stored }
         coEvery { settings.updateScheduleSettings(any()) } answers {
             history += firstArg<(ScheduleSettings) -> ScheduleSettings>()(stored)
+            stored
+        }
+        coEvery { settings.clearAllSettings() } answers { history += ScheduleSettings() }
+        coEvery { settings.switchWallpaperMode(any(), any()) } answers {
+            mode = firstArg()
+            history += secondArg<(ScheduleSettings) -> ScheduleSettings>()(stored)
             stored
         }
     }
@@ -189,12 +199,12 @@ class SettingsCoordinatorTest {
         verify { actions.change(ScreenType.BOTH) }
     }
 
-    @Test fun `replaced live wallpaper clears the album and stops rotation in one edit`() = runTest {
+    @Test fun `replaced live wallpaper stops rotation but keeps the album`() = runTest {
         mode = WallpaperMode.LIVE
         val initial = ScheduleSettings(enableChanger = true, liveAlbumId = "live")
         history += initial
         coordinator.reconcileOnOpen()
-        assertEquals(listOf(initial, initial.copy(enableChanger = false, liveAlbumId = null)), history)
+        assertEquals(listOf(initial, initial.copy(enableChanger = false)), history)
         verify { scheduler.updateSchedules(stored, WallpaperMode.LIVE, ScheduleUpdate.Resume) }
     }
 
@@ -242,39 +252,128 @@ class SettingsCoordinatorTest {
         verify(exactly = 0) { scheduler.updateSchedules(any(), any(), any()) }
     }
 
-    @Test fun `switching mode stops rotation before deleting and clears the schedule after`() = runTest {
+    @Test fun `reset all data stops rotation before deleting and clears settings after`() = runTest {
         val initial = ScheduleSettings(enableChanger = true, homeEnabled = true, homeAlbumId = "a")
         history += initial
         coEvery { albums.deleteAllAlbums() } answers { assertEquals(initial.copy(enableChanger = false), stored) }
-        coEvery { settings.resetScheduleForMode(any()) } answers { history += ScheduleSettings() }
-        coordinator.resetData(WallpaperMode.LIVE)
+        coordinator.resetAllData()
         assertEquals(ScheduleSettings(), stored)
         coVerifyOrder {
             scheduler.cancelAll()
             albums.deleteAllAlbums()
-            settings.resetScheduleForMode(WallpaperMode.LIVE)
+            settings.clearAllSettings()
         }
     }
 
-    @Test fun `failed deletion keeps schedule settings and mode`() = runTest {
+    @Test fun `failed deletion keeps schedule settings`() = runTest {
         val initial = ScheduleSettings(enableChanger = true, homeEnabled = true, homeAlbumId = "a")
         history += initial
         coEvery { albums.deleteAllAlbums() } throws IllegalStateException("Database unavailable")
-        assertTrue(runCatching { coordinator.resetData(WallpaperMode.LIVE) }.exceptionOrNull() is IllegalStateException)
+        assertTrue(runCatching { coordinator.resetAllData() }.exceptionOrNull() is IllegalStateException)
         assertEquals(initial.copy(enableChanger = false), stored)
-        coVerify(exactly = 0) { settings.resetScheduleForMode(any()) }
+        coVerify(exactly = 0) { settings.clearAllSettings() }
     }
 
     @Test fun `leaving mid-reset still finishes it`() = runTest {
         history += ScheduleSettings(enableChanger = true, homeEnabled = true, homeAlbumId = "a")
         coEvery { albums.deleteAllAlbums() } coAnswers { currentCoroutineContext().ensureActive() }
-        coEvery { settings.resetScheduleForMode(WallpaperMode.LIVE) } answers { history += ScheduleSettings() }
         lateinit var job: Job
         every { scheduler.cancelAll() } answers { job.cancel() }
-        job = launch { coordinator.resetData(WallpaperMode.LIVE) }
+        job = launch { coordinator.resetAllData() }
         job.join()
-        assertEquals(ScheduleSettings(), stored)
-        coVerify { settings.resetScheduleForMode(WallpaperMode.LIVE) }
+        coVerify { settings.clearAllSettings() }
+    }
+
+    @Test fun `switching static to live keeps every album and setting and paints once`() = runTest {
+        every { actions.isLiveWallpaperActive() } returns true
+        val initial = ScheduleSettings(
+            enableChanger = true, shuffleEnabled = true, homeEnabled = true, lockEnabled = true,
+            homeAlbumId = "a", lockAlbumId = "a", homeIntervalMinutes = 45, liveIntervalMinutes = 30
+        )
+        history += initial
+        assertEquals(ModeSwitch.Applied, coordinator.switchMode(WallpaperMode.LIVE))
+        assertEquals(WallpaperMode.LIVE, mode)
+        assertEquals(initial.copy(liveAlbumId = "a"), stored)
+        verify(exactly = 1) { actions.change(any()) }
+        verify { actions.change(ScreenType.LIVE) }
+        verify { scheduler.updateSchedules(stored, WallpaperMode.LIVE, ScheduleUpdate.Resume) }
+        verify(exactly = 0) { scheduler.cancelAll() }
+        verify { albums wasNot Called }
+        verify { wallpapers wasNot Called }
+    }
+
+    @Test fun `switching live to static keeps every album and setting and repaints both screens once`() = runTest {
+        mode = WallpaperMode.LIVE
+        val initial = ScheduleSettings(
+            enableChanger = true, separateSchedules = true, homeEnabled = true, lockEnabled = true,
+            homeAlbumId = "a", lockAlbumId = "b", liveAlbumId = "c", liveParallax = true
+        )
+        history += initial
+        assertEquals(ModeSwitch.Applied, coordinator.switchMode(WallpaperMode.STATIC))
+        assertEquals(WallpaperMode.STATIC, mode)
+        assertEquals(initial, stored)
+        verify(exactly = 1) { actions.change(any()) }
+        verify { actions.change(ScreenType.BOTH) }
+        verify { scheduler.updateSchedules(initial, WallpaperMode.STATIC, ScheduleUpdate.Resume) }
+        verify { albums wasNot Called }
+        verify { wallpapers wasNot Called }
+    }
+
+    @Test fun `switching carries the shown album into an empty slot and leaves a set one alone`() = runTest {
+        every { actions.isLiveWallpaperActive() } returns true
+        val staticOnly = ScheduleSettings(homeEnabled = true, homeAlbumId = "a")
+        history += staticOnly
+        coordinator.switchMode(WallpaperMode.LIVE)
+        assertEquals(staticOnly.copy(liveAlbumId = "a"), stored)
+
+        history += ScheduleSettings(homeEnabled = true, homeAlbumId = "a", liveAlbumId = "x")
+        coordinator.switchMode(WallpaperMode.LIVE)
+        assertEquals("x", stored.liveAlbumId)
+
+        mode = WallpaperMode.LIVE
+        history += ScheduleSettings(enableChanger = true, liveAlbumId = "x")
+        coordinator.switchMode(WallpaperMode.STATIC)
+        assertEquals(
+            ScheduleSettings(enableChanger = true, homeEnabled = true, lockEnabled = true, homeAlbumId = "x", lockAlbumId = "x", liveAlbumId = "x"),
+            stored
+        )
+
+        mode = WallpaperMode.LIVE
+        history += ScheduleSettings(homeEnabled = true, lockEnabled = true, lockAlbumId = "b", liveAlbumId = "x")
+        coordinator.switchMode(WallpaperMode.STATIC)
+        assertEquals("x", stored.homeAlbumId)
+        assertEquals("b", stored.lockAlbumId)
+    }
+
+    @Test fun `switching to an inactive live wallpaper asks for the picker instead of painting`() = runTest {
+        every { actions.isLiveWallpaperActive() } returns false
+        val initial = ScheduleSettings(enableChanger = true, homeEnabled = true, homeAlbumId = "a")
+        history += initial
+        assertEquals(ModeSwitch.NeedsLiveWallpaper, coordinator.switchMode(WallpaperMode.LIVE))
+        assertEquals(WallpaperMode.LIVE, mode)
+        assertEquals(initial.copy(liveAlbumId = "a"), stored)
+        verify(exactly = 0) { actions.change(any()) }
+    }
+
+    @Test fun `switching rebuilds a two-a-day schedule with the same times`() = runTest {
+        every { actions.isLiveWallpaperActive() } returns true
+        val pair = DailyPair(LocalTime.of(6, 30), LocalTime.of(22, 15))
+        val seasonal = SEASONAL_ALBUM_PREFIX + "winter"
+        val initial = ScheduleSettings(enableChanger = true, homeEnabled = true, homeAlbumId = seasonal, dailyPair = pair)
+        history += initial
+        coordinator.switchMode(WallpaperMode.LIVE)
+        assertEquals(pair, stored.dailyPair)
+        assertTrue(stored.usesDailyPair(ScreenType.LIVE))
+        verify { scheduler.updateSchedules(stored, WallpaperMode.LIVE, ScheduleUpdate.Resume) }
+        verify(exactly = 0) { scheduler.cancelAll() }
+        verify(exactly = 1) { actions.change(ScreenType.LIVE) }
+    }
+
+    @Test fun `switching with no album anywhere flips the mode and paints nothing`() = runTest {
+        history += ScheduleSettings()
+        assertEquals(ModeSwitch.NothingToShow, coordinator.switchMode(WallpaperMode.LIVE))
+        assertEquals(WallpaperMode.LIVE, mode)
+        verify(exactly = 0) { actions.change(any()) }
     }
 
     @Test fun `switching shuffle drops the queues built in the old order`() = runTest {

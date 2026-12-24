@@ -7,6 +7,7 @@ import com.anthonyla.paperize.core.WallpaperMode
 import com.anthonyla.paperize.core.runCatchingCancellable
 import com.anthonyla.paperize.domain.model.AppSettings
 import com.anthonyla.paperize.domain.repository.SettingsRepository
+import com.anthonyla.paperize.domain.usecase.ModeSwitch
 import com.anthonyla.paperize.domain.usecase.SettingsCoordinator
 import com.anthonyla.paperize.presentation.common.launchBusy
 import com.anthonyla.paperize.presentation.common.launchWrite
@@ -46,20 +47,27 @@ class SettingsViewModel @Inject constructor(
 
     fun completeFirstLaunch() = launchWrite { settingsRepository.completeFirstLaunch() }
 
-    fun switchWallpaperMode(newMode: WallpaperMode, onSuccess: () -> Unit = {}) = resetData(newMode, onSuccess)
+    private val _livePickerNeeded = MutableStateFlow(false)
+    val livePickerNeeded = _livePickerNeeded.asStateFlow()
 
-    fun resetAllData() = resetData(mode = null)
+    fun livePickerOpened() {
+        _livePickerNeeded.value = false
+    }
 
-    private fun resetData(mode: WallpaperMode?, onSuccess: () -> Unit = {}) {
+    fun switchWallpaperMode(newMode: WallpaperMode, onSuccess: () -> Unit = {}) = runExclusively {
+        if (coordinator.switchMode(newMode) == ModeSwitch.NeedsLiveWallpaper) _livePickerNeeded.value = true
+        currentCoroutineContext().ensureActive()
+        onSuccess()
+    }
+
+    fun resetAllData() = runExclusively { coordinator.resetAllData() }
+
+    private fun runExclusively(block: suspend () -> Unit) {
         if (_isResetting.value) return
         _resetFailed.value = false
         launchBusy(_isResetting) {
-            runCatchingCancellable {
-                coordinator.resetData(mode)
-                currentCoroutineContext().ensureActive()
-                onSuccess()
-            }.onFailure { e ->
-                Log.e(TAG, "Could not reset app data", e)
+            runCatchingCancellable { block() }.onFailure { e ->
+                Log.e(TAG, "Could not finish the mode switch or reset", e)
                 _resetFailed.value = true
             }
         }

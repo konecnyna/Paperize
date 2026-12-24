@@ -3,6 +3,7 @@ package com.anthonyla.paperize.presentation.screens.settings
 import com.anthonyla.paperize.core.WallpaperMode
 import com.anthonyla.paperize.domain.model.AppSettings
 import com.anthonyla.paperize.domain.repository.SettingsRepository
+import com.anthonyla.paperize.domain.usecase.ModeSwitch
 import com.anthonyla.paperize.domain.usecase.SettingsCoordinator
 import com.anthonyla.paperize.presentation.ViewModelTestRule
 import io.mockk.coEvery
@@ -38,9 +39,9 @@ class SettingsViewModelTest {
         viewModelRule.store.put("settings", viewModel)
     }
 
-    @Test fun `mode switch navigates only after the reset and ignores a second request`() = runTest {
+    @Test fun `mode switch navigates only after it finishes and ignores a second request`() = runTest {
         val reset = CompletableDeferred<Unit>()
-        coEvery { coordinator.resetData(WallpaperMode.LIVE) } coAnswers { reset.await() }
+        coEvery { coordinator.switchMode(WallpaperMode.LIVE) } coAnswers { reset.await(); ModeSwitch.Applied }
         var completed = false
         viewModel.switchWallpaperMode(WallpaperMode.LIVE) { completed = true }
         runCurrent()
@@ -51,12 +52,12 @@ class SettingsViewModelTest {
         advanceUntilIdle()
         assertTrue(completed)
         assertFalse(viewModel.isResetting.value)
-        coVerify(exactly = 1) { coordinator.resetData(any()) }
+        coVerify(exactly = 1) { coordinator.switchMode(any()) }
     }
 
-    @Test fun `a reset that outlives its screen does not navigate`() = runTest {
+    @Test fun `a switch that outlives its screen does not navigate`() = runTest {
         val reset = CompletableDeferred<Unit>()
-        coEvery { coordinator.resetData(WallpaperMode.LIVE) } coAnswers { withContext(NonCancellable) { reset.await() } }
+        coEvery { coordinator.switchMode(WallpaperMode.LIVE) } coAnswers { withContext(NonCancellable) { reset.await() }; ModeSwitch.Applied }
         var completed = false
         viewModel.switchWallpaperMode(WallpaperMode.LIVE) { completed = true }
         runCurrent()
@@ -66,8 +67,8 @@ class SettingsViewModelTest {
         assertFalse(completed)
     }
 
-    @Test fun `failed reset is reported without navigating and can be retried`() = runTest {
-        coEvery { coordinator.resetData(WallpaperMode.LIVE) } throws IllegalStateException("Database unavailable")
+    @Test fun `failed switch is reported without navigating and can be retried`() = runTest {
+        coEvery { coordinator.switchMode(WallpaperMode.LIVE) } throws IllegalStateException("Database unavailable")
         var completed = false
         viewModel.switchWallpaperMode(WallpaperMode.LIVE) { completed = true }
         advanceUntilIdle()
@@ -77,6 +78,20 @@ class SettingsViewModelTest {
         viewModel.resetAllData()
         advanceUntilIdle()
         assertFalse(viewModel.resetFailed.value)
-        coVerify(exactly = 1) { coordinator.resetData(null) }
+        coVerify(exactly = 1) { coordinator.resetAllData() }
+    }
+
+    @Test fun `a switch to an inactive live wallpaper asks for the picker once`() = runTest {
+        coEvery { coordinator.switchMode(WallpaperMode.LIVE) } returns ModeSwitch.NeedsLiveWallpaper
+        viewModel.switchWallpaperMode(WallpaperMode.LIVE)
+        advanceUntilIdle()
+        assertTrue(viewModel.livePickerNeeded.value)
+        viewModel.livePickerOpened()
+        assertFalse(viewModel.livePickerNeeded.value)
+
+        coEvery { coordinator.switchMode(WallpaperMode.STATIC) } returns ModeSwitch.Applied
+        viewModel.switchWallpaperMode(WallpaperMode.STATIC)
+        advanceUntilIdle()
+        assertFalse(viewModel.livePickerNeeded.value)
     }
 }

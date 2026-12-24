@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,7 @@ import com.anthonyla.paperize.presentation.common.components.SettingSwitchItem
 import com.anthonyla.paperize.presentation.common.components.SettingText
 import com.anthonyla.paperize.presentation.common.components.SettingsGroup
 import com.anthonyla.paperize.presentation.common.components.SettingsRow
+import com.anthonyla.paperize.presentation.common.rememberLiveWallpaperPicker
 import com.anthonyla.paperize.presentation.common.startFirstAvailable
 import com.anthonyla.paperize.presentation.common.theme.AppSpacing
 import com.anthonyla.paperize.presentation.common.theme.isDark
@@ -73,6 +76,17 @@ fun SettingsScreen(
 
     var isIgnoringBatteryOptimizations by remember {
         mutableStateOf(powerManager.isIgnoringBatteryOptimizations(context.packageName))
+    }
+
+    val livePickerNeeded by viewModel.livePickerNeeded.collectAsStateWithLifecycle()
+    val openLivePicker = rememberLiveWallpaperPicker(onDeclined = {
+        Toast.makeText(context, R.string.live_wallpaper_needed_to_finish_switch, Toast.LENGTH_LONG).show()
+    })
+    LaunchedEffect(livePickerNeeded) {
+        if (livePickerNeeded) {
+            viewModel.livePickerOpened()
+            openLivePicker()
+        }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {

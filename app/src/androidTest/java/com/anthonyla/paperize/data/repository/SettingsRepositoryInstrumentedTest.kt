@@ -41,7 +41,7 @@ class SettingsRepositoryInstrumentedTest {
         }
     }
 
-    @Test fun resettingTheScheduleForAModeRestoresDefaultsAndPreservesAppearance() = runBlocking {
+    @Test fun switchingModeKeepsEveryScheduleSettingAndAppearance() = runBlocking {
         withRawStore(context) {
             preferences.updateDarkMode(true)
             val appearance = preferences.getAppSettingsFlow().first()
@@ -70,8 +70,8 @@ class SettingsRepositoryInstrumentedTest {
             val otherSwitches = full.copy(liveDoubleTap = false, liveChangeOnScreenOff = true)
             preferences.updateScheduleSettings { otherSwitches }
             assertEquals(otherSwitches, preferences.getScheduleSettings())
-            preferences.resetScheduleForMode(WallpaperMode.LIVE)
-            assertEquals(ScheduleSettings(), preferences.getScheduleSettings())
+            preferences.switchWallpaperMode(WallpaperMode.LIVE) { it }
+            assertEquals(otherSwitches, preferences.getScheduleSettings())
             assertEquals(appearance, preferences.getAppSettingsFlow().first())
             assertEquals(WallpaperMode.LIVE, preferences.getWallpaperMode())
         }

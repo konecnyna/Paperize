@@ -173,9 +173,9 @@
   <string name="mode_static">Static</string>
   <string name="mode_live_wallpaper">Live Wallpaper</string>
   <string name="switch_button">Switch</string>
-  <string name="mode_switch_warning">Switching modes will reset all albums, wallpapers, and settings. This cannot be undone.</string>
+  <string name="mode_switch_warning">Switching modes keeps your albums and shows the current wallpaper in the new mode. Nothing is deleted.</string>
   <string name="switch_mode_dialog_title">Switch to %1$s Mode?</string>
-  <string name="switch_mode_dialog_description">This will reset all albums, wallpapers, and scheduling settings. This action cannot be undone.\n\nYou\'ll need to re-add your albums and configure your wallpaper settings.</string>
+  <string name="switch_mode_dialog_description">Your albums, wallpapers, and schedule stay as they are, and the current wallpaper is applied in the new mode. Nothing is deleted.</string>
   <string name="switch_mode_button">Switch Mode</string>
   <string name="open_wallpaper_picker_instruction_newline">\nTap \'Open Wallpaper Picker\' below to select Paperize from the list of available live wallpapers.</string>
   <string name="loading_placeholder">…</string>

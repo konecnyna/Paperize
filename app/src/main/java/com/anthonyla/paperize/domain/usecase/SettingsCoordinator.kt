@@ -19,6 +19,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+enum class ModeSwitch { Applied, NeedsLiveWallpaper, NothingToShow }
+
 @Singleton
 class SettingsCoordinator @Inject constructor(
     private val settingsRepository: SettingsRepository,
@@ -123,21 +125,28 @@ class SettingsCoordinator @Inject constructor(
         val mode = settingsRepository.getWallpaperMode()
         val replaced = mode == WallpaperMode.LIVE && !actions.isLiveWallpaperActive()
         val settings = settingsRepository.updateScheduleSettings {
-            val current = if (replaced && it.isRotating(mode)) it.withAlbumId(ScreenType.LIVE, null) else it
+            val current = if (replaced) it.copy(enableChanger = false) else it
             current.stoppedIfIdle(mode)
         }
         scheduler.updateSchedules(settings, mode, ScheduleUpdate.Resume)
     }
 
-    suspend fun resetData(mode: WallpaperMode?) = runEditUncancellable {
+    suspend fun switchMode(mode: WallpaperMode): ModeSwitch = runEditUncancellable {
+        val settings = settingsRepository.switchWallpaperMode(mode) { it.carriedInto(mode) }
+        scheduler.updateSchedules(settings, mode, ScheduleUpdate.Resume)
+        when {
+            settings.activeScreens(mode).isEmpty() -> ModeSwitch.NothingToShow
+            mode == WallpaperMode.STATIC -> ModeSwitch.Applied.also { actions.change(ScreenType.BOTH) }
+            actions.isLiveWallpaperActive() -> ModeSwitch.Applied.also { actions.change(ScreenType.LIVE) }
+            else -> ModeSwitch.NeedsLiveWallpaper
+        }
+    }
+
+    suspend fun resetAllData() = runEditUncancellable {
         settingsRepository.updateScheduleSettings { it.copy(enableChanger = false) }
         scheduler.cancelAll()
         albumRepository.deleteAllAlbums()
-        if (mode == null) {
-            settingsRepository.clearAllSettings()
-        } else {
-            settingsRepository.resetScheduleForMode(mode)
-        }
+        settingsRepository.clearAllSettings()
     }
 
     private suspend fun <T> runEditUncancellable(block: suspend () -> T): T =

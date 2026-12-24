@@ -75,6 +75,18 @@ data class ScheduleSettings(
         ScreenType.LIVE -> copy(liveAlbumId = albumId)
     }
 
+    fun carriedInto(mode: WallpaperMode): ScheduleSettings = when (mode) {
+        WallpaperMode.LIVE -> copy(liveAlbumId = liveAlbumId ?: homeAlbumId.takeIf { homeEnabled } ?: lockAlbumId.takeIf { lockEnabled })
+        WallpaperMode.STATIC -> when {
+            liveAlbumId == null -> this
+            !homeEnabled && !lockEnabled -> copy(homeEnabled = true, lockEnabled = true).withAlbumId(ScreenType.BOTH, liveAlbumId)
+            else -> copy(
+                homeAlbumId = homeAlbumId ?: liveAlbumId.takeIf { homeEnabled },
+                lockAlbumId = lockAlbumId ?: liveAlbumId.takeIf { lockEnabled }
+            )
+        }
+    }.stoppedIfIdle(mode)
+
     fun withoutAlbum(albumId: String): ScheduleSettings = copy(
         homeAlbumId = homeAlbumId.takeUnless { it == albumId },
         lockAlbumId = lockAlbumId.takeUnless { it == albumId },

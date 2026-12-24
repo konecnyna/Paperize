@@ -12,7 +12,7 @@ interface SettingsRepository {
 
     fun getWallpaperModeFlow(): Flow<WallpaperMode>
 
-    suspend fun resetScheduleForMode(mode: WallpaperMode)
+    suspend fun switchWallpaperMode(mode: WallpaperMode, transform: (ScheduleSettings) -> ScheduleSettings): ScheduleSettings
 
     suspend fun getScheduleSettings(): ScheduleSettings
 

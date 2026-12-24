@@ -67,4 +67,5 @@
   <string name="glare_both">Both</string>
   <string name="glare_day">Day</string>
   <string name="daily_pair_note">Seasonal albums change at %1$s and %2$s. Set the times in Seasonal wallpapers.</string>
+  <string name="live_wallpaper_needed_to_finish_switch">Set Paperize as the live wallpaper to finish switching to Live mode.</string>
 </resources>

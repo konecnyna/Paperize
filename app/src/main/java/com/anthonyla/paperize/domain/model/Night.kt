@@ -20,11 +20,15 @@ data class NightWindow(val start: LocalTime, val end: LocalTime) {
 data class NightSettings(
     val nightAware: Boolean = true,
     val window: NightWindow = NightWindow.DEFAULT,
-    val keepSeasonalUnaltered: Boolean = true
-)
+    val keepSeasonalUnaltered: Boolean = true,
+    val windowCountsAsNight: Boolean = false
+) {
+    fun isNightAt(systemDarkMode: Boolean, time: LocalTime): Boolean =
+        nightAware && isNight(systemDarkMode, time, window, windowCountsAsNight)
+}
 
-fun isNight(systemDarkMode: Boolean, time: LocalTime, window: NightWindow): Boolean =
-    systemDarkMode || time in window
+fun isNight(systemDarkMode: Boolean, time: LocalTime, window: NightWindow, windowCountsAsNight: Boolean): Boolean =
+    systemDarkMode || (windowCountsAsNight && time in window)
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT)
 

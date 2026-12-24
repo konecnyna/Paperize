@@ -7,8 +7,8 @@ import com.anthonyla.paperize.domain.model.AlbumBuffer
 import com.anthonyla.paperize.domain.model.NIGHT_GLARE_MAX
 import com.anthonyla.paperize.domain.model.PhotoCandidate
 import com.anthonyla.paperize.domain.model.Wallpaper
-import com.anthonyla.paperize.domain.model.isNight
 import com.anthonyla.paperize.domain.model.isSeasonalAlbum
+import com.anthonyla.paperize.domain.model.passesNight
 import com.anthonyla.paperize.domain.model.pickOrder
 import com.anthonyla.paperize.domain.model.quotaCovers
 import com.anthonyla.paperize.domain.model.remainingAt
@@ -39,7 +39,7 @@ class BufferSelection @Inject constructor(
         val night = isNightNow()
         val onScreen = wallpapers.getCurrentWallpaperId(albumId, screenType)
         val showing = buffer.photos.firstOrNull { it.wallpaperId == onScreen }?.unsplashId
-        val order = pickOrder(buffer.candidates.filter { it.unsplashId != showing }, night, buffer.downloadedIds)
+        val order = pickOrder(poolFor(buffer, showing, night), night, buffer.downloadedIds)
             .take(MAX_WALLPAPER_LOAD_RETRIES)
         var downloadsLeft = DOWNLOADS_PER_PICK
         val tried = mutableSetOf<String>()
@@ -73,6 +73,14 @@ class BufferSelection @Inject constructor(
         return wallpaper to opened
     }
 
+    private fun poolFor(buffer: AlbumBuffer, showing: String?, night: Boolean): List<PhotoCandidate> {
+        val others = buffer.candidates.filter { it.unsplashId != showing }
+        val afterNight = !night && buffer.candidates.any { it.unsplashId == showing && it.passesNight() }
+        if (!afterNight) return others
+        val day = others.filterNot { it.passesNight() }
+        return if (day.any { it.unsplashId in buffer.downloadedIds }) day else others
+    }
+
     fun onShown(albumId: String) {
         if (isSeasonalAlbum(albumId)) refresh.request()
     }
@@ -80,8 +88,7 @@ class BufferSelection @Inject constructor(
     private fun failsNight(wallpaper: Wallpaper): Boolean = (wallpaper.glare ?: 0f) > NIGHT_GLARE_MAX
 
     private suspend fun isNightNow(): Boolean {
-        val settings = seasonal.getNightSettings().first()
-        return settings.nightAware && isNight(systemNightMode.isActive(), LocalTime.now(clock), settings.window)
+        return seasonal.getNightSettings().first().isNightAt(systemNightMode.isActive(), LocalTime.now(clock))
     }
 
     private suspend fun onDisk(buffer: AlbumBuffer, candidate: PhotoCandidate): Wallpaper? =

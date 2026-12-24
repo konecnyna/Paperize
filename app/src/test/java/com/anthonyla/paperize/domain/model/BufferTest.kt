@@ -12,27 +12,56 @@ class BufferTest {
     private fun bufferOf(candidates: List<PhotoCandidate>, onDisk: List<String>, current: Set<String> = emptySet()) =
         AlbumBuffer(candidates, onDisk.map { BufferedPhoto("w-$it", it, null) }, current.map { "w-$it" }.toSet())
 
-    @Test fun `the buffer refills only when it drops below two, and back up to the target`() {
-        val target = DEFAULT_BUFFER_TARGET
-        assertEquals(listOf(0, 0, 0, 3), listOf(4, 3, 2, 1).map { refillCount(it, target) })
-        assertEquals(4, refillCount(0, target))
+    private fun day(id: String, fetchedAt: Long = 0) = candidate(id, color = "#F0F0F0", fetchedAt = fetchedAt)
+    private fun night(id: String, fetchedAt: Long = 0) = candidate(id, color = "#101010", fetchedAt = fetchedAt)
+    private val mixed = (0 until 6).map { day("d$it", it.toLong()) } + (0 until 6).map { night("n$it", it.toLong()) }
+
+    @Test fun `the default buffer holds two day and two night photos`() {
+        assertEquals(4, DEFAULT_BUFFER_TARGET)
+        assertTrue(BUFFER_TARGET_RANGE.first >= 2 * POOL_FLOOR)
+        val order = refillOrder(bufferOf(mixed, emptyList()), DEFAULT_BUFFER_TARGET)
+        assertEquals(PoolStock(day = 2, night = 2), stockOf(order))
     }
 
-    @Test fun `a refill never takes the buffer above its target`() {
-        for (target in BUFFER_TARGET_RANGE) {
-            for (pending in 0..12) assertTrue(pending + refillCount(pending, target) <= maxOf(pending, target))
-        }
+    @Test fun `showing a night photo refills the night pool, not the day pool`() {
+        val buffer = bufferOf(mixed, onDisk = listOf("d5", "d4", "n5", "n4"), current = setOf("n5"))
+        val order = refillOrder(buffer, DEFAULT_BUFFER_TARGET)
+        assertEquals(PoolStock(day = 0, night = 1), stockOf(order))
+    }
+
+    @Test fun `a stocked buffer at its target downloads nothing`() {
+        val buffer = bufferOf(mixed, onDisk = listOf("d5", "d4", "n5", "n4"))
+        assertEquals(emptyList<PhotoCandidate>(), refillOrder(buffer, DEFAULT_BUFFER_TARGET))
+    }
+
+    @Test fun `a full buffer of day photos still fetches two night photos`() {
+        val buffer = bufferOf(mixed, onDisk = listOf("d5", "d4", "d3", "d2"))
+        assertEquals(PoolStock(day = 0, night = 2), stockOf(refillOrder(buffer, DEFAULT_BUFFER_TARGET)))
+    }
+
+    @Test fun `a pool with nothing left to fetch is topped up from the other and the refill ends`() {
+        val onlyDay = (0 until 6).map { day("d$it", it.toLong()) }
+        val first = refillOrder(bufferOf(onlyDay, emptyList()), DEFAULT_BUFFER_TARGET)
+        assertEquals(DEFAULT_BUFFER_TARGET, first.size)
+        val stocked = bufferOf(onlyDay, onDisk = first.map { it.unsplashId })
+        assertEquals(emptyList<PhotoCandidate>(), refillOrder(stocked, DEFAULT_BUFFER_TARGET))
+    }
+
+    @Test fun `a larger target tops up past the two pools`() {
+        val order = refillOrder(bufferOf(mixed, emptyList()), 6)
+        assertEquals(6, order.size)
+        assertTrue(stockOf(order).day >= POOL_FLOOR && stockOf(order).night >= POOL_FLOOR)
     }
 
     @Test fun `a refill downloads only photos not yet on disk`() {
         val candidates = (0 until 6).map { candidate("c$it", fetchedAt = it.toLong()) }
         val buffer = bufferOf(candidates, onDisk = listOf("c5"))
-        val order = refillOrder(buffer, 3).map { it.unsplashId }
+        val order = refillOrder(buffer, 4).map { it.unsplashId }
         assertEquals(3, order.size)
         assertFalse("c5" in order)
     }
 
-    @Test fun `a refill fetches a dark photo first when nothing waiting suits the night`() {
+    @Test fun `a refill fetches dark photos when nothing waiting suits the night`() {
         val candidates = listOf(
             candidate("bright", color = "#F0F0F0", fetchedAt = 9),
             candidate("dark", color = "#101010", fetchedAt = 1)
@@ -92,7 +121,7 @@ class BufferTest {
     }
 
     @Test fun `pruning keeps the photos on screen and the buffer, and drops photos saved before the buffer`() {
-        val candidates = (0 until 6).map { candidate("c$it", fetchedAt = it.toLong()) }
+        val candidates = (0 until 6).map { day("c$it", it.toLong()) }
         val buffer = AlbumBuffer(
             candidates,
             (0 until 6).map { BufferedPhoto("w-c$it", "c$it", null) } + BufferedPhoto("legacy", "old", 0.1f),
@@ -100,6 +129,12 @@ class BufferTest {
         )
         val doomed = prunable(buffer, target = 4)
         assertEquals(listOf("w-c1", "legacy"), doomed)
+    }
+
+    @Test fun `pruning keeps two of each pool even when the day pool is newer`() {
+        val onDisk = listOf("d5", "d4", "d3", "d2", "n1", "n0")
+        val doomed = prunable(bufferOf(mixed, onDisk), target = 4)
+        assertEquals(listOf("w-d3", "w-d2"), doomed)
     }
 
     @Test fun `an album without candidates is never pruned`() {

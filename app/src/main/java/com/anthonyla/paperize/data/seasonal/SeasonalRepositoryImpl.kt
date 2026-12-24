@@ -63,6 +63,7 @@ private val NIGHT_AWARE = booleanPreferencesKey("night_aware")
 private val NIGHT_START_MINUTE = intPreferencesKey("night_start_minute")
 private val NIGHT_END_MINUTE = intPreferencesKey("night_end_minute")
 private val KEEP_SEASONAL_UNALTERED = booleanPreferencesKey("keep_seasonal_unaltered")
+private val WINDOW_COUNTS_AS_NIGHT = booleanPreferencesKey("window_counts_as_night")
 
 private fun lastSearchKey(albumId: String) = longPreferencesKey("last_search_$albumId")
 
@@ -178,7 +179,8 @@ class SeasonalRepositoryImpl @Inject constructor(
                 prefs[NIGHT_START_MINUTE]?.let(::timeOfMinute) ?: defaults.window.start,
                 prefs[NIGHT_END_MINUTE]?.let(::timeOfMinute) ?: defaults.window.end
             ),
-            keepSeasonalUnaltered = prefs[KEEP_SEASONAL_UNALTERED] ?: defaults.keepSeasonalUnaltered
+            keepSeasonalUnaltered = prefs[KEEP_SEASONAL_UNALTERED] ?: defaults.keepSeasonalUnaltered,
+            windowCountsAsNight = prefs[WINDOW_COUNTS_AS_NIGHT] ?: defaults.windowCountsAsNight
         )
     }
 
@@ -188,6 +190,7 @@ class SeasonalRepositoryImpl @Inject constructor(
             prefs[NIGHT_START_MINUTE] = minuteOf(settings.window.start)
             prefs[NIGHT_END_MINUTE] = minuteOf(settings.window.end)
             prefs[KEEP_SEASONAL_UNALTERED] = settings.keepSeasonalUnaltered
+            prefs[WINDOW_COUNTS_AS_NIGHT] = settings.windowCountsAsNight
         }
     }
 

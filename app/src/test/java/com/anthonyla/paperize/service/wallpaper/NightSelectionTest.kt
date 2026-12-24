@@ -57,8 +57,25 @@ class NightSelectionTest {
         assertEquals(listOf("tree", "lights", "legacy"), candidates())
     }
 
-    @Test fun `the night window picks night photos in light mode`() = runTest {
+    @Test fun `the night window alone no longer picks night photos in light mode`() = runTest {
         now = Instant.parse("2026-12-24T23:30:00Z")
+        assertNull(candidates())
+    }
+
+    @Test fun `with the window counting as night the clock picks night photos in light mode again`() = runTest {
+        night.value = NightSettings(windowCountsAsNight = true)
+        now = Instant.parse("2026-12-24T23:30:00Z")
+        assertEquals(listOf("tree", "lights", "legacy"), candidates())
+        now = Instant.parse("2026-12-24T12:00:00Z")
+        assertNull(candidates())
+    }
+
+    @Test fun `the pool follows the theme both ways at the same hour`() = runTest {
+        darkMode = true
+        assertEquals(listOf("tree", "lights", "legacy"), candidates())
+        darkMode = false
+        assertNull(candidates())
+        darkMode = true
         assertEquals(listOf("tree", "lights", "legacy"), candidates())
     }
 

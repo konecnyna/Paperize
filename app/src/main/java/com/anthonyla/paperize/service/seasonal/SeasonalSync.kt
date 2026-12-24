@@ -13,7 +13,7 @@ import com.anthonyla.paperize.domain.model.evictions
 import com.anthonyla.paperize.domain.model.isSearchDue
 import com.anthonyla.paperize.domain.model.prunable
 import com.anthonyla.paperize.domain.model.quotaCovers
-import com.anthonyla.paperize.domain.model.refillCount
+import com.anthonyla.paperize.domain.model.refillEstimate
 import com.anthonyla.paperize.domain.model.refillOrder
 import com.anthonyla.paperize.domain.model.remainingAt
 import com.anthonyla.paperize.domain.model.searchPage
@@ -80,7 +80,7 @@ class SeasonalSync @Inject constructor(
         val hasPhotos = seasonal.countPhotos(rule.albumId) > 0
         val key = seasonal.getEffectiveKey()
             ?: return status(if (hasPhotos) SeasonalOutcome.READY else SeasonalOutcome.NO_KEY, rule)
-        val downloads = refillCount(seasonal.getBuffer(rule.albumId).pending.size, target)
+        val downloads = refillEstimate(seasonal.getBuffer(rule.albumId), target)
         val searchDue = isSearchDue(lastDailySearchDay(rule.albumId), today)
         val calls = downloads + if (searchDue) 1 else 0
         if (!quotaCovers(seasonal.getQuota().remainingAt(clock.millis()), calls)) {
@@ -126,10 +126,8 @@ class SeasonalSync @Inject constructor(
     }
 
     private suspend fun refill(rule: SeasonalRule, key: String, target: Int) {
-        val buffer = seasonal.getBuffer(rule.albumId)
-        val count = refillCount(buffer.pending.size, target)
-        if (count == 0) return
-        downloader.download(rule, key, refillOrder(buffer, count))
+        val order = refillOrder(seasonal.getBuffer(rule.albumId), target)
+        if (order.isNotEmpty()) downloader.download(rule, key, order)
     }
 
     private suspend fun measureUnmeasured(albumId: String) {

@@ -3,6 +3,10 @@ package com.anthonyla.paperize.service.seasonal
 import android.util.Log
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
+import com.anthonyla.paperize.domain.model.stockOf
+import com.anthonyla.paperize.domain.model.pendingCandidates
+import com.anthonyla.paperize.domain.model.passesNight
+import com.anthonyla.paperize.domain.model.PoolStock
 import com.anthonyla.paperize.domain.model.ScheduleSettings
 import com.anthonyla.paperize.domain.model.SeasonalOutcome
 import com.anthonyla.paperize.domain.model.SeasonalStatus
@@ -130,7 +134,7 @@ class SeasonalSyncTest {
         assertEquals(2, unsplash.queries.count { it == "new year fireworks" })
     }
 
-    @Test fun `the buffer drains four to three to two and refills only when it drops below two`() = runTest {
+    @Test fun `the buffer refills after every show so it never drops below four`() = runTest {
         sync.sync(force = false)
         val order = seasonal.photosOf(newYearAlbum).map { it.unsplashId!! }
         assertEquals(4, seasonal.pendingCount(newYearAlbum))
@@ -141,8 +145,23 @@ class SeasonalSyncTest {
             seasonal.pendingCount(newYearAlbum)
         }
 
-        assertEquals(listOf(3, 2, 4), pendingAfterEachShow)
+        assertEquals(listOf(4, 4, 4), pendingAfterEachShow)
         assertEquals(4 + 3, unsplash.pings)
+    }
+
+    @Test fun `refill and trim keep two day and two night photos waiting through every show`() = runTest {
+        unsplash.results = (0 until 15).map { unsplashPhoto("day$it", color = "#F0F0F0") } +
+            (0 until 15).map { unsplashPhoto("night$it", color = "#101010") }
+        sync.sync(force = false)
+
+        repeat(4) { round ->
+            val buffer = seasonal.getBuffer(newYearAlbum)
+            val waiting = buffer.pendingCandidates()
+            assertEquals("round $round", PoolStock(day = 2, night = 2), stockOf(waiting))
+            val next = waiting.first { it.passesNight() == (round % 2 == 0) }
+            show(newYearAlbum, next.unsplashId)
+            sync.sync(force = false)
+        }
     }
 
     @Test fun `the disk holds the buffer plus the photo on screen`() = runTest {

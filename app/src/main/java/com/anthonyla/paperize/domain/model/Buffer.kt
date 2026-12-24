@@ -2,9 +2,9 @@ package com.anthonyla.paperize.domain.model
 
 import java.time.LocalDate
 
-const val DEFAULT_BUFFER_TARGET = 4
-val BUFFER_TARGET_RANGE = 2..10
-const val REFILL_BELOW = 2
+const val POOL_FLOOR = 2
+const val DEFAULT_BUFFER_TARGET = 2 * POOL_FLOOR
+val BUFFER_TARGET_RANGE = DEFAULT_BUFFER_TARGET..10
 const val CANDIDATE_CAP = 40
 const val SEARCH_PER_PAGE = 30
 const val SEARCH_PAGES = 3
@@ -66,7 +66,7 @@ fun colorLuma(hex: String?): Double? {
 
 private fun PhotoCandidate.nightScore(): Double = glare?.toDouble() ?: colorLuma(colorHex) ?: Double.MAX_VALUE
 
-private fun PhotoCandidate.passesNight(): Boolean {
+fun PhotoCandidate.passesNight(): Boolean {
     val measured = glare
     if (measured != null) return measured <= NIGHT_GLARE_MAX
     val luma = colorLuma(colorHex) ?: return true
@@ -81,24 +81,50 @@ fun pickOrder(candidates: List<PhotoCandidate>, night: Boolean, downloaded: Set<
     return pool.sortedWith(byRecency.then(tieBreak).thenBy { it.unsplashId })
 }
 
-fun refillCount(pending: Int, target: Int): Int = if (pending < REFILL_BELOW) (target - pending).coerceAtLeast(0) else 0
+data class PoolStock(val day: Int, val night: Int) {
+    val shortOf: Boolean get() = day < POOL_FLOOR || night < POOL_FLOOR
+}
 
-fun refillOrder(buffer: AlbumBuffer, count: Int): List<PhotoCandidate> {
-    if (count <= 0) return emptyList()
+fun AlbumBuffer.pendingCandidates(): List<PhotoCandidate> {
+    val pendingIds = pending.mapNotNullTo(HashSet()) { it.unsplashId }
+    return candidates.filter { it.unsplashId in pendingIds }
+}
+
+fun stockOf(photos: List<PhotoCandidate>): PoolStock {
+    val night = photos.count { it.passesNight() }
+    return PoolStock(day = photos.size - night, night = night)
+}
+
+fun refillOrder(buffer: AlbumBuffer, target: Int): List<PhotoCandidate> {
+    val waiting = buffer.pendingCandidates()
+    val stock = stockOf(waiting)
+    if (!stock.shortOf && waiting.size >= target) return emptyList()
     val missing = buffer.candidates.filter { it.unsplashId !in buffer.downloadedIds }
-    val byDay = pickOrder(missing, night = false, downloaded = emptySet())
-    val pendingIds = buffer.pending.mapNotNullTo(HashSet()) { it.unsplashId }
-    val nightReady = buffer.candidates.any { it.unsplashId in pendingIds && it.passesNight() && it.glare != null }
-    val nightFirst = if (nightReady) null else pickOrder(missing, night = true, downloaded = emptySet())
-        .firstOrNull { it.passesNight() }
-    return (listOfNotNull(nightFirst) + byDay).distinct().take(count)
+    val nights = pickOrder(missing, night = true, downloaded = emptySet()).filter { it.passesNight() }
+        .take((POOL_FLOOR - stock.night).coerceAtLeast(0))
+    val days = pickOrder(missing, night = false, downloaded = emptySet()).filterNot { it.passesNight() }
+        .take((POOL_FLOOR - stock.day).coerceAtLeast(0))
+    val stocking = (nights + days).distinct()
+    val topUp = (target - waiting.size - stocking.size).coerceAtLeast(0)
+    val rest = pickOrder(missing - stocking.toSet(), night = false, downloaded = emptySet()).take(topUp)
+    return stocking + rest
+}
+
+fun refillEstimate(buffer: AlbumBuffer, target: Int): Int =
+    maxOf(refillOrder(buffer, target).size, target - buffer.pendingCandidates().size)
+
+fun keepOrder(waiting: List<PhotoCandidate>, target: Int): List<PhotoCandidate> {
+    val ids = waiting.mapTo(HashSet()) { it.unsplashId }
+    val nights = pickOrder(waiting, night = true, downloaded = ids).filter { it.passesNight() }.take(POOL_FLOOR)
+    val days = pickOrder(waiting, night = false, downloaded = ids).filterNot { it.passesNight() }.take(POOL_FLOOR)
+    val floor = nights + days
+    val rest = pickOrder(waiting - floor.toSet(), night = false, downloaded = ids)
+    return (floor + rest).take(maxOf(target, floor.size))
 }
 
 fun prunable(buffer: AlbumBuffer, target: Int): List<String> {
     if (buffer.candidates.isEmpty()) return emptyList()
-    val pendingIds = buffer.pending.mapNotNullTo(HashSet()) { it.unsplashId }
-    val keep = pickOrder(buffer.candidates.filter { it.unsplashId in pendingIds }, night = false, downloaded = pendingIds)
-        .take(target).mapTo(HashSet()) { it.unsplashId }
+    val keep = keepOrder(buffer.pendingCandidates(), target).mapTo(HashSet()) { it.unsplashId }
     return buffer.photos
         .filter { it.wallpaperId !in buffer.currentWallpaperIds && it.unsplashId !in keep }
         .map { it.wallpaperId }

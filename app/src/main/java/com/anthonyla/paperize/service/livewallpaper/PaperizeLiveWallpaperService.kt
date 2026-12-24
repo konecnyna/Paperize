@@ -30,6 +30,8 @@ import com.anthonyla.paperize.service.livewallpaper.renderer.ImageLoader
 import com.anthonyla.paperize.service.livewallpaper.renderer.PaperizeRenderController
 import com.anthonyla.paperize.service.livewallpaper.renderer.PaperizeWallpaperRenderer
 import com.anthonyla.paperize.service.wallpaper.EmptyAlbumException
+import com.anthonyla.paperize.service.theme.ThemeReceiver
+import com.anthonyla.paperize.service.wallpaper.LiveReload
 import com.anthonyla.paperize.service.wallpaper.LiveWallpaperReload
 import com.anthonyla.paperize.service.wallpaper.SeasonalNight
 import com.anthonyla.paperize.service.wallpaper.WallpaperPreparer
@@ -59,12 +61,14 @@ class PaperizeLiveWallpaperService : GLWallpaperService() {
     @Inject lateinit var liveWallpaperReload: LiveWallpaperReload
     @Inject lateinit var seasonalRepository: SeasonalRepository
     @Inject lateinit var seasonalNight: SeasonalNight
+    @Inject lateinit var themeReceiver: ThemeReceiver
 
     private val engines = mutableSetOf<PaperizeLiveWallpaperEngine>()
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         engines.forEach { it.requestRender() }
+        themeReceiver.onConfigurationChanged()
     }
 
     override fun onCreateEngine(): Engine {
@@ -115,9 +119,9 @@ class PaperizeLiveWallpaperService : GLWallpaperService() {
             observeSettings()
 
             engineScope.launch {
-                liveWallpaperReload.requests.collect {
+                liveWallpaperReload.requests.collect { reload ->
                     renderController.reloadCurrentArtwork()
-                    restartLiveIntervalTimer()
+                    if (reload == LiveReload.CHANGE) restartLiveIntervalTimer()
                 }
             }
 

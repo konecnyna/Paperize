@@ -36,8 +36,10 @@
   <string name="rules_export_failed">Could not export rules.</string>
   <string name="photo_credit">Photo by %1$s on %2$s</string>
   <string name="seasonal_night">At night</string>
-  <string name="night_aware">Night-aware photos</string>
-  <string name="night_aware_description">In dark mode or during the night window, seasonal albums show their least glaring photos.</string>
+  <string name="night_aware">Dark wallpaper in dark mode</string>
+  <string name="night_aware_description">Seasonal albums switch to their least glaring photos the moment the phone turns dark, and back when it turns light.</string>
+  <string name="window_counts_as_night">Night window counts as dark</string>
+  <string name="window_counts_as_night_description">Also show the least glaring photos during the night window while the phone is in light mode.</string>
   <string name="night_window">Night window</string>
   <string name="night_starts">Starts (HH:mm)</string>
   <string name="night_ends">Ends (HH:mm)</string>
@@ -52,8 +54,8 @@
   <string name="night_change">Night (HH:mm)</string>
   <string name="buffer_size">Photos kept ready</string>
   <plurals name="buffer_size_description">
-    <item quantity="one">%1$d photo is downloaded ahead. More are fetched when fewer than %2$d are left.</item>
-    <item quantity="other">%1$d photos are downloaded ahead. More are fetched when fewer than %2$d are left.</item>
+    <item quantity="one">%1$d photo is downloaded ahead, with at least %2$d for light mode and %2$d for dark mode.</item>
+    <item quantity="other">%1$d photos are downloaded ahead, with at least %2$d for light mode and %2$d for dark mode.</item>
   </plurals>
   <plurals name="album_candidates_searched">
     <item quantity="one">%1$d photo found · last searched %2$s</item>

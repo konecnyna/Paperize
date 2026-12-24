@@ -2,7 +2,6 @@ package com.anthonyla.paperize.service.wallpaper
 
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.domain.model.Wallpaper
-import com.anthonyla.paperize.domain.model.isNight
 import com.anthonyla.paperize.domain.model.isSeasonalAlbum
 import com.anthonyla.paperize.domain.model.nightPool
 import com.anthonyla.paperize.domain.model.nightRotation
@@ -62,8 +61,7 @@ class NightSelection(
     override suspend fun candidates(albumId: String, screenType: ScreenType, shuffle: Boolean): List<Wallpaper>? {
         if (!isSeasonalAlbum(albumId)) return null
         val settings = seasonal.getNightSettings().first()
-        if (!settings.nightAware) return null
-        if (!isNight(systemNightMode.isActive(), LocalTime.now(clock), settings.window)) return null
+        if (!settings.isNightAt(systemNightMode.isActive(), LocalTime.now(clock))) return null
         val album = wallpapers.getOrderedGlare(albumId)
         if (album.isEmpty()) return null
         val current = wallpapers.getCurrentWallpaperId(albumId, screenType)

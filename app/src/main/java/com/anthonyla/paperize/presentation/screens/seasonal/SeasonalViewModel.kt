@@ -124,6 +124,8 @@ class SeasonalViewModel @Inject constructor(
 
     fun setKeepSeasonalUnaltered(enabled: Boolean) = editNight { it.copy(keepSeasonalUnaltered = enabled) }
 
+    fun setWindowCountsAsNight(enabled: Boolean) = editNight { it.copy(windowCountsAsNight = enabled) }
+
     fun setNightWindow(start: String, end: String): Boolean {
         val window = NightWindow(parseClockTime(start) ?: return false, parseClockTime(end) ?: return false)
         editNight { it.copy(window = window) }

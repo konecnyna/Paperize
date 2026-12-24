@@ -40,10 +40,11 @@ class BufferSelectionTest {
     }
     private val glareByUri = mutableMapOf<String, Float>()
     private var refreshes = 0
+    private var dark = false
     private val album get() = seasonal.rule("christmas lights").albumId
     private val selection = BufferSelection(
         seasonal, wallpapers, CandidateDownloader(seasonal, unsplash, GlareMeter { glareByUri[it] }, clock),
-        { false }, SeasonalRefresh { refreshes++ }, clock
+        { dark }, SeasonalRefresh { refreshes++ }, clock
     )
 
     @Before fun setUp() {
@@ -61,7 +62,7 @@ class BufferSelectionTest {
     @After fun tearDown() = unmockkStatic(Log::class)
 
     private fun atNight() {
-        now = Instant.parse("2026-12-24T22:00:00Z")
+        dark = true
     }
 
     private fun onDisk(id: String, glare: Float? = null) {
@@ -141,6 +142,91 @@ class BufferSelectionTest {
         assertEquals("w-snow", pick())
         assertEquals(0, unsplash.calls)
         assertEquals(0, unsplash.downloads)
+    }
+
+    @Test fun `the pool follows the theme both ways`() = runTest {
+        offer(
+            candidate("snow", color = "#F5F5F5", fetchedAt = 4),
+            candidate("sky", color = "#E0E8F0", fetchedAt = 3),
+            candidate("lights", color = "#120A05", fetchedAt = 2),
+            candidate("candle", color = "#1A1008", fetchedAt = 1)
+        )
+        listOf("snow", "sky", "lights", "candle").forEach { onDisk(it) }
+
+        dark = true
+        assertEquals("w-lights", pick())
+        seasonal.current[album to ScreenType.HOME] = "w-lights"
+        dark = false
+        assertEquals("w-snow", pick())
+        seasonal.current[album to ScreenType.HOME] = "w-snow"
+        dark = true
+        assertEquals("w-candle", pick())
+        assertEquals(0, unsplash.downloads)
+    }
+
+    @Test fun `in light mode the pick after a night photo skips night photos while a day photo is on disk`() = runTest {
+        offer(
+            candidate("lights", color = "#120A05", fetchedAt = 4),
+            candidate("ember", color = "#100804", fetchedAt = 3),
+            candidate("snow", color = "#F5F5F5", fetchedAt = 1, usedCount = 1, lastUsedAt = 50)
+        )
+        listOf("lights", "ember", "snow").forEach { onDisk(it) }
+        seasonal.current[album to ScreenType.HOME] = "w-lights"
+
+        assertEquals("w-snow", pick())
+    }
+
+    @Test fun `with no day photo on disk the pick after a night photo still uses the whole album`() = runTest {
+        offer(candidate("lights", color = "#120A05", fetchedAt = 2), candidate("ember", color = "#100804", fetchedAt = 1))
+        onDisk("lights")
+        onDisk("ember")
+        seasonal.current[album to ScreenType.HOME] = "w-lights"
+
+        assertEquals("w-ember", pick())
+    }
+
+    @Test fun `in light mode after a day photo the whole album stays in play`() = runTest {
+        offer(
+            candidate("snow", color = "#F5F5F5", fetchedAt = 1),
+            candidate("ember", color = "#100804", fetchedAt = 3),
+            candidate("sky", color = "#E0E8F0", fetchedAt = 2)
+        )
+        listOf("snow", "ember", "sky").forEach { onDisk(it) }
+        seasonal.current[album to ScreenType.HOME] = "w-snow"
+
+        assertEquals("w-ember", pick())
+    }
+
+    @Test fun `a late evening in light mode stays on the day pool`() = runTest {
+        now = Instant.parse("2026-12-24T22:00:00Z")
+        offer(candidate("snow", color = "#F5F5F5", fetchedAt = 2), candidate("lights", color = "#120A05", fetchedAt = 1))
+        onDisk("snow")
+        onDisk("lights")
+
+        assertEquals("w-snow", pick())
+    }
+
+    @Test fun `with the window counting as night a light-mode evening shows a night photo`() = runTest {
+        seasonal.nightSettings = seasonal.nightSettings.copy(windowCountsAsNight = true)
+        now = Instant.parse("2026-12-24T22:00:00Z")
+        offer(candidate("snow", color = "#F5F5F5", fetchedAt = 2), candidate("lights", color = "#120A05", fetchedAt = 1))
+        onDisk("snow")
+        onDisk("lights")
+
+        assertEquals("w-lights", pick())
+    }
+
+    @Test fun `an empty night pool downloads on demand, then falls back to disk when it cannot`() = runTest {
+        atNight()
+        offer(candidate("snow", color = "#F5F5F5"), candidate("lights", color = "#120A05"))
+        onDisk("snow")
+        assertEquals("w-lights", pick())
+        assertEquals(listOf("lights"), unsplash.downloaded)
+
+        offer(candidate("ember", color = "#100804"))
+        seasonal.current[album to ScreenType.HOME] = "w-lights"
+        unsplash.goOffline()
+        assertEquals("w-snow", pick())
     }
 
     @Test fun `an unreadable photo is skipped for the next one`() = runTest {

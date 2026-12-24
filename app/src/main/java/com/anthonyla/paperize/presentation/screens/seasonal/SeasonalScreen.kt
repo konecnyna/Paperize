@@ -46,7 +46,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anthonyla.paperize.R
 import com.anthonyla.paperize.domain.model.BUFFER_TARGET_RANGE
-import com.anthonyla.paperize.domain.model.REFILL_BELOW
+import com.anthonyla.paperize.domain.model.POOL_FLOOR
 import com.anthonyla.paperize.domain.model.RotationCadence
 import com.anthonyla.paperize.domain.model.SeasonalRule
 import com.anthonyla.paperize.domain.model.toClockText
@@ -166,15 +166,23 @@ fun SeasonalScreen(
                     checked = nightSettings.nightAware,
                     onCheckedChange = viewModel::setNightAware
                 )
-                SettingsRow(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
-                    TimePairEditor(
-                        title = R.string.night_window,
-                        firstLabel = R.string.night_starts,
-                        secondLabel = R.string.night_ends,
-                        first = nightSettings.window.start,
-                        second = nightSettings.window.end,
-                        onSave = viewModel::setNightWindow
-                    )
+                SettingSwitchItem(
+                    title = stringResource(R.string.window_counts_as_night),
+                    description = stringResource(R.string.window_counts_as_night_description),
+                    checked = nightSettings.windowCountsAsNight,
+                    onCheckedChange = viewModel::setWindowCountsAsNight
+                )
+                if (nightSettings.windowCountsAsNight) {
+                    SettingsRow(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                        TimePairEditor(
+                            title = R.string.night_window,
+                            firstLabel = R.string.night_starts,
+                            secondLabel = R.string.night_ends,
+                            first = nightSettings.window.start,
+                            second = nightSettings.window.end,
+                            onSave = viewModel::setNightWindow
+                        )
+                    }
                 }
                 SettingSwitchItem(
                     title = stringResource(R.string.keep_seasonal_unaltered),
@@ -307,7 +315,7 @@ private fun ColumnScope.BufferSizeSlider(target: Int, onChange: (Int) -> Unit) {
     SettingText(
         title = stringResource(R.string.buffer_size),
         description = pluralStringResource(
-            R.plurals.buffer_size_description, state.value.roundToInt(), state.value.roundToInt(), REFILL_BELOW
+            R.plurals.buffer_size_description, state.value.roundToInt(), state.value.roundToInt(), POOL_FLOOR
         )
     )
     Slider(

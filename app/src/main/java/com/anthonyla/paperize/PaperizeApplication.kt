@@ -8,6 +8,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
+import com.anthonyla.paperize.service.theme.ThemeReceiver
 import com.anthonyla.paperize.service.wallpaper.WallpaperChangeService
 import com.anthonyla.paperize.service.worker.WallpaperScheduler
 import dagger.hilt.android.HiltAndroidApp
@@ -22,10 +23,14 @@ class PaperizeApplication : Application(), Configuration.Provider, DefaultLifecy
     @Inject
     lateinit var wallpaperScheduler: WallpaperScheduler
 
+    @Inject
+    lateinit var themeReceiver: ThemeReceiver
+
     override fun onCreate() {
         super<Application>.onCreate()
 
         createNotificationChannel()
+        themeReceiver.register()
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
     }

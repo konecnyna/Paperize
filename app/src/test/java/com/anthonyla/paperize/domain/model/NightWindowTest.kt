@@ -28,16 +28,33 @@ class NightWindowTest {
     }
 
     @Test fun `dark mode alone makes it night, even at noon`() {
-        assertTrue(isNight(systemDarkMode = true, time = at("12:00"), window = NightWindow.DEFAULT))
+        assertTrue(NightSettings().isNightAt(systemDarkMode = true, time = at("12:00")))
     }
 
-    @Test fun `the clock alone makes it night in light mode`() {
-        assertTrue(isNight(systemDarkMode = false, time = at("22:15"), window = NightWindow.DEFAULT))
-        assertTrue(isNight(systemDarkMode = false, time = at("05:00"), window = NightWindow.DEFAULT))
+    @Test fun `the clock window alone no longer makes it night in light mode`() {
+        assertFalse(NightSettings().isNightAt(systemDarkMode = false, time = at("22:15")))
+        assertFalse(NightSettings().isNightAt(systemDarkMode = false, time = at("05:00")))
     }
 
-    @Test fun `light mode outside the window is day`() {
-        assertFalse(isNight(systemDarkMode = false, time = at("12:00"), window = NightWindow.DEFAULT))
+    @Test fun `the window counting as night is off by default`() {
+        assertFalse(NightSettings().windowCountsAsNight)
+    }
+
+    @Test fun `with the window counting as night the clock makes it night again in light mode`() {
+        val settings = NightSettings(windowCountsAsNight = true)
+        assertTrue(settings.isNightAt(systemDarkMode = false, time = at("22:15")))
+        assertTrue(settings.isNightAt(systemDarkMode = false, time = at("05:00")))
+        assertFalse(settings.isNightAt(systemDarkMode = false, time = at("12:00")))
+    }
+
+    @Test fun `light mode is day at any hour`() {
+        listOf("00:00", "12:00", "21:30").forEach {
+            assertFalse(it, NightSettings().isNightAt(systemDarkMode = false, time = at(it)))
+        }
+    }
+
+    @Test fun `turning dark wallpapers off keeps the day pool even in dark mode`() {
+        assertFalse(NightSettings(nightAware = false).isNightAt(systemDarkMode = true, time = at("23:00")))
     }
 
     @Test fun `night times are read and written as HH_mm`() {

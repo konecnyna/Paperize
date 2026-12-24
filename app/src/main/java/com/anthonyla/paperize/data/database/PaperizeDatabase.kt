@@ -8,6 +8,7 @@ import androidx.room.migration.AutoMigrationSpec
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import com.anthonyla.paperize.data.database.dao.AlbumDao
+import com.anthonyla.paperize.data.database.dao.CandidateDao
 import com.anthonyla.paperize.data.database.dao.ExcludedWallpaperDao
 import com.anthonyla.paperize.data.database.dao.FolderDao
 import com.anthonyla.paperize.data.database.dao.SeasonalDao
@@ -17,6 +18,7 @@ import com.anthonyla.paperize.data.database.dao.WallpaperQueueDao
 import com.anthonyla.paperize.data.database.entities.AlbumEntity
 import com.anthonyla.paperize.data.database.entities.ExcludedWallpaperEntity
 import com.anthonyla.paperize.data.database.entities.FolderEntity
+import com.anthonyla.paperize.data.database.entities.PhotoCandidateEntity
 import com.anthonyla.paperize.data.database.entities.PhotoCreditEntity
 import com.anthonyla.paperize.data.database.entities.SeasonalRuleEntity
 import com.anthonyla.paperize.data.database.entities.WallpaperCurrentEntity
@@ -32,15 +34,17 @@ import com.anthonyla.paperize.data.database.entities.WallpaperQueueEntity
         WallpaperCurrentEntity::class,
         ExcludedWallpaperEntity::class,
         SeasonalRuleEntity::class,
-        PhotoCreditEntity::class
+        PhotoCreditEntity::class,
+        PhotoCandidateEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6, spec = DropUnreadColumns::class),
         AutoMigration(from = 6, to = 7, spec = AddSeasonalTables::class),
-        AutoMigration(from = 7, to = 8)
+        AutoMigration(from = 7, to = 8),
+        AutoMigration(from = 8, to = 9)
     ]
 )
 abstract class PaperizeDatabase : RoomDatabase() {
@@ -51,6 +55,7 @@ abstract class PaperizeDatabase : RoomDatabase() {
     abstract fun wallpaperCurrentDao(): WallpaperCurrentDao
     abstract fun excludedWallpaperDao(): ExcludedWallpaperDao
     abstract fun seasonalDao(): SeasonalDao
+    abstract fun candidateDao(): CandidateDao
 }
 
 @DeleteColumn(tableName = "albums", columnName = "createdAt")

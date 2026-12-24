@@ -13,12 +13,30 @@ import java.time.Clock
 import java.time.LocalTime
 import javax.inject.Inject
 import kotlin.random.Random
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 
 interface SeasonalNight {
     suspend fun candidates(albumId: String, screenType: ScreenType, shuffle: Boolean): List<Wallpaper>?
 
     suspend fun keepsOriginalLook(albumId: String?): Boolean
+
+    suspend fun <T : Any> pick(
+        albumId: String,
+        screenType: ScreenType,
+        shuffle: Boolean,
+        open: suspend (Wallpaper) -> T?
+    ): Pair<Wallpaper, T>? {
+        val candidates = candidates(albumId, screenType, shuffle) ?: return null
+        for (candidate in candidates) {
+            currentCoroutineContext().ensureActive()
+            open(candidate)?.let { return candidate to it }
+        }
+        return null
+    }
+
+    fun onShown(albumId: String) = Unit
 
     data object Off : SeasonalNight {
         override suspend fun candidates(albumId: String, screenType: ScreenType, shuffle: Boolean): List<Wallpaper>? = null
@@ -56,4 +74,23 @@ class NightSelection(
 
     override suspend fun keepsOriginalLook(albumId: String?): Boolean =
         isSeasonalAlbum(albumId) && seasonal.getNightSettings().first().keepSeasonalUnaltered
+}
+
+class SeasonalSelection @Inject constructor(
+    private val buffer: BufferSelection,
+    private val night: NightSelection
+) : SeasonalNight {
+    override suspend fun candidates(albumId: String, screenType: ScreenType, shuffle: Boolean): List<Wallpaper>? =
+        night.candidates(albumId, screenType, shuffle)
+
+    override suspend fun keepsOriginalLook(albumId: String?): Boolean = night.keepsOriginalLook(albumId)
+
+    override suspend fun <T : Any> pick(
+        albumId: String,
+        screenType: ScreenType,
+        shuffle: Boolean,
+        open: suspend (Wallpaper) -> T?
+    ): Pair<Wallpaper, T>? = buffer.pick(albumId, screenType, open) ?: night.pick(albumId, screenType, shuffle, open)
+
+    override fun onShown(albumId: String) = buffer.onShown(albumId)
 }

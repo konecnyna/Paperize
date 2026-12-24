@@ -2,7 +2,6 @@ package com.anthonyla.paperize.service.worker
 
 import androidx.work.ListenableWorker.Result
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.domain.model.ScheduleSettings
 import com.anthonyla.paperize.domain.repository.SettingsRepository
@@ -39,11 +38,31 @@ class WallpaperChangeWorkerTest {
         assertEquals(Result.failure(), resultOf(WallpaperChangeOutcome(failed = true), attempt = 3))
     }
 
-    private suspend fun resultOf(outcome: WallpaperChangeOutcome, attempt: Int = 0): Result {
+    @Test fun `a slot change plans the next slot once it is done`() = runTest {
+        assertEquals(Result.success(), resultOf(WallpaperChangeOutcome(changed = true), slot = true))
+        coVerify(exactly = 1) { coordinator.scheduleNextSlot(ScreenType.HOME) }
+    }
+
+    @Test fun `a slot change being retried does not plan a second slot`() = runTest {
+        assertEquals(Result.retry(), resultOf(WallpaperChangeOutcome(failed = true), slot = true))
+        coVerify(exactly = 0) { coordinator.scheduleNextSlot(any()) }
+    }
+
+    @Test fun `a slot change that keeps failing still plans the next slot so the chain survives`() = runTest {
+        assertEquals(Result.success(), resultOf(WallpaperChangeOutcome(failed = true), attempt = 3, slot = true))
+        coVerify(exactly = 1) { coordinator.scheduleNextSlot(ScreenType.HOME) }
+    }
+
+    @Test fun `an interval change never plans a slot`() = runTest {
+        resultOf(WallpaperChangeOutcome(changed = true))
+        coVerify(exactly = 0) { coordinator.scheduleNextSlot(any()) }
+    }
+
+    private suspend fun resultOf(outcome: WallpaperChangeOutcome, attempt: Int = 0, slot: Boolean = false): Result {
         val settingsRepository = mockk<SettingsRepository> { coEvery { getScheduleSettings() } returns settings }
         val controller = mockk<WallpaperController> { coEvery { change(ScreenType.HOME, settings) } returns outcome }
         val parameters = mockk<WorkerParameters>(relaxed = true) {
-            every { inputData } returns workDataOf("screen_type" to "HOME")
+            every { inputData } returns WallpaperChangeWorker.inputFor(ScreenType.HOME, slot)
             every { runAttemptCount } returns attempt
         }
         val result = WallpaperChangeWorker(

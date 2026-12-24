@@ -31,7 +31,9 @@ data class ScheduleSettings(
     val liveChangeOnScreenOff: Boolean = false,
     val liveParallax: Boolean = false,
     val liveParallaxIntensity: Int = 50,
-    val adaptiveBrightness: Boolean = false
+    val adaptiveBrightness: Boolean = false,
+    val seasonalCadence: RotationCadence = RotationCadence.DAILY_PAIR,
+    val dailyPair: DailyPair = DailyPair()
 ) {
     fun activeScreens(mode: WallpaperMode): Set<ScreenType> {
         if (mode == WallpaperMode.LIVE) return if (liveAlbumId != null) setOf(ScreenType.LIVE) else emptySet()
@@ -46,6 +48,17 @@ data class ScheduleSettings(
 
     fun stoppedIfIdle(mode: WallpaperMode): ScheduleSettings =
         if (activeScreens(mode).isEmpty()) copy(enableChanger = false) else this
+
+    fun intervalScreens(mode: WallpaperMode): Set<ScreenType> = screensWithAlbum(mode).filterNot(::usesDailyPair).toSet()
+
+    fun dailyPairScreens(mode: WallpaperMode): Set<ScreenType> = screensWithAlbum(mode).filter(::usesDailyPair).toSet()
+
+    private fun screensWithAlbum(mode: WallpaperMode): List<ScreenType> =
+        if (mode == WallpaperMode.LIVE) listOfNotNull(ScreenType.LIVE.takeIf { liveAlbumId != null })
+        else listOfNotNull(
+            ScreenType.HOME.takeIf { homeEnabled && homeAlbumId != null },
+            ScreenType.LOCK.takeIf { lockEnabled && lockAlbumId != null }
+        )
 
     fun isRotating(mode: WallpaperMode): Boolean = enableChanger && activeScreens(mode).isNotEmpty()
 
@@ -67,6 +80,9 @@ data class ScheduleSettings(
         lockAlbumId = lockAlbumId.takeUnless { it == albumId },
         liveAlbumId = liveAlbumId.takeUnless { it == albumId }
     )
+
+    fun usesDailyPair(screen: ScreenType): Boolean =
+        seasonalCadence == RotationCadence.DAILY_PAIR && isSeasonalAlbum(albumId(screen))
 
     val usesSeparateIntervals: Boolean get() = homeEnabled && lockEnabled && separateSchedules
 
@@ -96,7 +112,9 @@ data class ScheduleSettings(
                homeIntervalMinutes != other.homeIntervalMinutes ||
                lockIntervalMinutes != other.lockIntervalMinutes ||
                separateSchedules != other.separateSchedules ||
-               liveIntervalMinutes != other.liveIntervalMinutes
+               liveIntervalMinutes != other.liveIntervalMinutes ||
+               seasonalCadence != other.seasonalCadence ||
+               dailyPair != other.dailyPair
     }
 
     fun hasDisplayChanges(other: ScheduleSettings): Boolean {
@@ -110,6 +128,7 @@ data class ScheduleSettings(
 
     /** Below WorkManager's 15-minute minimum: timed by the engine while visible. */
     fun visibleLiveInterval(mode: WallpaperMode): Int? = liveIntervalMinutes.takeIf {
-        mode == WallpaperMode.LIVE && isRotating(mode) && it in MIN_LIVE_INTERVAL_MINUTES until MIN_INTERVAL_MINUTES
+        mode == WallpaperMode.LIVE && isRotating(mode) && !usesDailyPair(ScreenType.LIVE) &&
+            it in MIN_LIVE_INTERVAL_MINUTES until MIN_INTERVAL_MINUTES
     }
 }

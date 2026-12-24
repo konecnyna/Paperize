@@ -10,10 +10,13 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.anthonyla.paperize.core.ScalingType
 import com.anthonyla.paperize.core.WallpaperMode
 import com.anthonyla.paperize.domain.model.AppSettings
+import com.anthonyla.paperize.domain.model.DailyPair
 import com.anthonyla.paperize.domain.model.DarkMode
+import com.anthonyla.paperize.domain.model.RotationCadence
 import com.anthonyla.paperize.domain.model.ScheduleSettings
 import com.anthonyla.paperize.domain.model.WallpaperEffects
 import com.anthonyla.paperize.domain.repository.SettingsRepository
+import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -47,6 +50,9 @@ private val LIVE_SCALING_TYPE = stringPreferencesKey("live_scaling_type")
 private val HOME_SCROLLING_ENABLED = booleanPreferencesKey("home_scrolling_enabled")
 private val BLUR_FIT_BACKGROUND = booleanPreferencesKey("blur_fit_background")
 private val ADAPTIVE_BRIGHTNESS = booleanPreferencesKey("adaptive_brightness")
+private val SEASONAL_CADENCE = stringPreferencesKey("seasonal_cadence")
+private val DAY_CHANGE_MINUTE = intPreferencesKey("day_change_minute")
+private val NIGHT_CHANGE_MINUTE = intPreferencesKey("night_change_minute")
 private val LIVE_DOUBLE_TAP = booleanPreferencesKey("live_enable_double_tap")
 private val LIVE_CHANGE_ON_SCREEN_OFF = booleanPreferencesKey("live_enable_change_on_screen_off")
 private val LIVE_PARALLAX = booleanPreferencesKey("live_enable_parallax")
@@ -148,6 +154,9 @@ class SettingsRepositoryImpl @Inject constructor(
         this[LIVE_PARALLAX] = settings.liveParallax
         this[LIVE_PARALLAX_INTENSITY] = settings.liveParallaxIntensity
         this[ADAPTIVE_BRIGHTNESS] = settings.adaptiveBrightness
+        this[SEASONAL_CADENCE] = settings.seasonalCadence.name
+        this[DAY_CHANGE_MINUTE] = settings.dailyPair.dayAt.toSecondOfDay() / SECONDS_PER_MINUTE
+        this[NIGHT_CHANGE_MINUTE] = settings.dailyPair.nightAt.toSecondOfDay() / SECONDS_PER_MINUTE
     }
 
     private fun scheduleSettings(prefs: Preferences): ScheduleSettings {
@@ -175,7 +184,12 @@ class SettingsRepositoryImpl @Inject constructor(
             liveChangeOnScreenOff = prefs[LIVE_CHANGE_ON_SCREEN_OFF] ?: defaults.liveChangeOnScreenOff,
             liveParallax = prefs[LIVE_PARALLAX] ?: defaults.liveParallax,
             liveParallaxIntensity = prefs[LIVE_PARALLAX_INTENSITY] ?: defaults.liveParallaxIntensity,
-            adaptiveBrightness = prefs[ADAPTIVE_BRIGHTNESS] ?: defaults.adaptiveBrightness
+            adaptiveBrightness = prefs[ADAPTIVE_BRIGHTNESS] ?: defaults.adaptiveBrightness,
+            seasonalCadence = RotationCadence.entries.find { it.name == prefs[SEASONAL_CADENCE] } ?: defaults.seasonalCadence,
+            dailyPair = DailyPair(
+                timeOfMinute(prefs[DAY_CHANGE_MINUTE]) ?: defaults.dailyPair.dayAt,
+                timeOfMinute(prefs[NIGHT_CHANGE_MINUTE]) ?: defaults.dailyPair.nightAt
+            )
         ).validate()
     }
 
@@ -208,3 +222,9 @@ class SettingsRepositoryImpl @Inject constructor(
         if (value != null) this[key] = value else remove(key)
     }
 }
+
+private const val SECONDS_PER_MINUTE = 60
+private const val MINUTES_PER_DAY = 24 * 60
+
+private fun timeOfMinute(minute: Int?): LocalTime? =
+    minute?.takeIf { it in 0 until MINUTES_PER_DAY }?.let { LocalTime.ofSecondOfDay(it * SECONDS_PER_MINUTE.toLong()) }

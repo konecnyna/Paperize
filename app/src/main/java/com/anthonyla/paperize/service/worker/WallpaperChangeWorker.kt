@@ -36,17 +36,26 @@ class WallpaperChangeWorker @AssistedInject constructor(
             Log.e(TAG, "Error changing $screenType wallpaper", e)
             true
         }
+        val slot = inputData.getBoolean(KEY_SLOT, false)
+        val finalAttempt = !retry || runAttemptCount >= MAX_RETRY_ATTEMPTS
+        if (slot && finalAttempt) {
+            runCatchingCancellable { coordinator.scheduleNextSlot(screenType) }
+                .onFailure { Log.e(TAG, "Could not schedule the next $screenType change", it) }
+        }
         return when {
             !retry -> Result.success()
-            runAttemptCount < MAX_RETRY_ATTEMPTS -> Result.retry()
+            !finalAttempt -> Result.retry()
+            slot -> Result.success()
             else -> Result.failure()
         }
     }
 
     companion object {
-        internal fun inputFor(screen: ScreenType) = workDataOf(KEY_SCREEN_TYPE to screen.name)
+        internal fun inputFor(screen: ScreenType, slot: Boolean = false) =
+            workDataOf(KEY_SCREEN_TYPE to screen.name, KEY_SLOT to slot)
 
         private const val KEY_SCREEN_TYPE = "screen_type"
+        private const val KEY_SLOT = "slot"
         private const val TAG = "WallpaperChangeWorker"
         private const val MAX_RETRY_ATTEMPTS = 3
     }

@@ -10,13 +10,19 @@ import com.anthonyla.paperize.R
 import com.anthonyla.paperize.core.runCatchingCancellable
 import com.anthonyla.paperize.data.seasonal.decodeRules
 import com.anthonyla.paperize.data.seasonal.encodeRules
+import com.anthonyla.paperize.domain.model.DEFAULT_BUFFER_TARGET
+import com.anthonyla.paperize.domain.model.DailyPair
 import com.anthonyla.paperize.domain.model.NightSettings
 import com.anthonyla.paperize.domain.model.NightWindow
+import com.anthonyla.paperize.domain.model.RotationCadence
+import com.anthonyla.paperize.domain.model.ScheduleSettings
 import com.anthonyla.paperize.domain.model.SeasonalRule
 import com.anthonyla.paperize.domain.model.parseClockTime
 import com.anthonyla.paperize.domain.model.parseRuleDay
 import com.anthonyla.paperize.domain.model.winnerOn
 import com.anthonyla.paperize.domain.repository.SeasonalRepository
+import com.anthonyla.paperize.domain.repository.SettingsRepository
+import com.anthonyla.paperize.domain.usecase.SettingsCoordinator
 import com.anthonyla.paperize.presentation.common.stateWhileSubscribed
 import com.anthonyla.paperize.service.worker.WallpaperScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,6 +44,8 @@ class SeasonalViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val seasonal: SeasonalRepository,
     private val scheduler: WallpaperScheduler,
+    private val coordinator: SettingsCoordinator,
+    settingsRepository: SettingsRepository,
     clock: Clock
 ) : ViewModel() {
     private val today = LocalDate.now(clock)
@@ -47,6 +55,8 @@ class SeasonalViewModel @Inject constructor(
     val userKey = seasonal.getUserKey().stateWhileSubscribed(viewModelScope, null)
     val status = seasonal.getStatus().stateWhileSubscribed(viewModelScope, null)
     val nightSettings = seasonal.getNightSettings().stateWhileSubscribed(viewModelScope, NightSettings())
+    val cadence = settingsRepository.getScheduleSettingsFlow().stateWhileSubscribed(viewModelScope, ScheduleSettings())
+    val bufferTarget = seasonal.getBufferTarget().stateWhileSubscribed(viewModelScope, DEFAULT_BUFFER_TARGET)
     val hasBuildKey = BuildConfig.UNSPLASH_KEY.isNotBlank()
 
     private val _message = MutableStateFlow<String?>(null)
@@ -118,6 +128,28 @@ class SeasonalViewModel @Inject constructor(
         val window = NightWindow(parseClockTime(start) ?: return false, parseClockTime(end) ?: return false)
         editNight { it.copy(window = window) }
         return true
+    }
+
+    fun setTwoChangesADay(enabled: Boolean) = editSchedule {
+        it.copy(seasonalCadence = if (enabled) RotationCadence.DAILY_PAIR else RotationCadence.INTERVAL)
+    }
+
+    fun setChangeTimes(day: String, night: String): Boolean {
+        val pair = DailyPair(parseClockTime(day) ?: return false, parseClockTime(night) ?: return false)
+        if (pair.dayAt == pair.nightAt) return false
+        editSchedule { it.copy(dailyPair = pair) }
+        return true
+    }
+
+    fun setBufferTarget(target: Int) {
+        viewModelScope.launch {
+            seasonal.setBufferTarget(target)
+            scheduler.syncSeasonsNow()
+        }
+    }
+
+    private fun editSchedule(edit: (ScheduleSettings) -> ScheduleSettings) {
+        viewModelScope.launch { coordinator.updateScheduleSettings(edit) }
     }
 
     private fun editNight(change: (NightSettings) -> NightSettings) {

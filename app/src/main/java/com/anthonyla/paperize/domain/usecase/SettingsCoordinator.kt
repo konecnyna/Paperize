@@ -32,9 +32,19 @@ class SettingsCoordinator @Inject constructor(
     suspend fun selectAlbum(screen: ScreenType, albumId: String?) = runEditUncancellable {
         val mode = settingsRepository.getWallpaperMode()
         val settings = editAlbums(mode) { it.withAlbumId(screen, albumId) }
-        if (albumId != null && settings.isRotating(mode) && mode == WallpaperMode.STATIC) {
-            val active = settings.activeScreens(mode)
-            actions.change(if (ScreenType.BOTH in active) ScreenType.BOTH else screen)
+        if (albumId == null || !settings.isRotating(mode)) return@runEditUncancellable
+        val active = settings.activeScreens(mode)
+        when {
+            mode == WallpaperMode.LIVE && ScreenType.LIVE in active -> actions.change(ScreenType.LIVE)
+            mode == WallpaperMode.STATIC -> actions.change(if (ScreenType.BOTH in active) ScreenType.BOTH else screen)
+        }
+    }
+
+    suspend fun scheduleNextSlot(screen: ScreenType) = mutex.withLock {
+        val settings = settingsRepository.getScheduleSettings()
+        val mode = settingsRepository.getWallpaperMode()
+        if (settings.isRotating(mode) && screen in settings.activeScreens(mode) && settings.usesDailyPair(screen)) {
+            scheduler.scheduleNextSlot(screen, settings)
         }
     }
 
@@ -58,7 +68,8 @@ class SettingsCoordinator @Inject constructor(
         val updated = editAlbums(mode) { settings -> moved.fold(settings) { edited, screen -> edited.withAlbumId(screen, albumId) } }
         if (!updated.isRotating(mode)) return@runEditUncancellable emptySet()
         val active = updated.activeScreens(mode)
-        if (ScreenType.BOTH in active) setOf(ScreenType.BOTH) else moved
+        val targets = if (ScreenType.BOTH in active) setOf(ScreenType.BOTH) else moved
+        targets.filterNotTo(mutableSetOf()) { updated.usesDailyPair(it) }
     }
 
     suspend fun deleteAlbum(albumId: String) = runEditUncancellable {
@@ -74,6 +85,9 @@ class SettingsCoordinator @Inject constructor(
         val mode = settingsRepository.getWallpaperMode()
         val settings = settingsRepository.updateScheduleSettings { it.copy(enableChanger = enabled).stoppedIfIdle(mode) }
         scheduler.updateSchedules(settings, mode, ScheduleUpdate.ChangerToggled)
+        if (enabled && settings.isRotating(mode)) {
+            settings.activeScreens(mode).filter { settings.usesDailyPair(it) }.forEach { actions.change(it) }
+        }
         settings.isRotating(mode) && mode == WallpaperMode.LIVE && !actions.isLiveWallpaperActive()
     }
 

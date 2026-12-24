@@ -12,6 +12,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,7 +47,8 @@ fun AlbumViewScreen(
     onNavigateBack: () -> Unit,
     onNavigateToFolder: (String) -> Unit,
     onNavigateToWallpaperView: (Wallpaper) -> Unit,
-    viewModel: AlbumViewViewModel = hiltViewModel()
+    viewModel: AlbumViewViewModel = hiltViewModel(),
+    seasonalInfo: SeasonalAlbumInfo? = null
 ) {
     val album by viewModel.album.collectAsStateWithLifecycle()
     val folders = album?.folders.orEmpty()
@@ -140,6 +142,11 @@ fun AlbumViewScreen(
             return@Scaffold
         }
         WallpaperGrid(modifier = Modifier.padding(paddingValues)) {
+            seasonalInfo?.let { info ->
+                item(key = "seasonal-info", span = { GridItemSpan(maxLineSpan) }) {
+                    SeasonalAlbumHeader(info)
+                }
+            }
             items(
                 items = sortedFolders,
                 key = { folder -> "folder-${folder.id}" }

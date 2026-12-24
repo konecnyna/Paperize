@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,11 +40,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.anthonyla.paperize.R
 import com.anthonyla.paperize.core.ScalingType
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
 import com.anthonyla.paperize.domain.model.AlbumSummary
+import com.anthonyla.paperize.domain.model.DailyPair
 import com.anthonyla.paperize.domain.model.MIN_LIVE_INTERVAL_MINUTES
 import com.anthonyla.paperize.domain.model.ScheduleSettings
 import com.anthonyla.paperize.domain.model.Wallpaper
@@ -60,6 +63,8 @@ import com.anthonyla.paperize.presentation.screens.wallpaper.components.AlbumSel
 import com.anthonyla.paperize.presentation.screens.wallpaper.components.CurrentWallpaperPreview
 import com.anthonyla.paperize.presentation.screens.wallpaper.components.SettingSwitchWithSlider
 import com.anthonyla.paperize.presentation.screens.wallpaper.components.TimeIntervalPicker
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 fun WallpaperScreen(
@@ -172,7 +177,11 @@ fun WallpaperScreen(
                     }
                 )
             }
-            if (hasAlbumSelected) {
+            val intervalScreens = scheduleSettings.intervalScreens(wallpaperMode)
+            if (hasAlbumSelected && scheduleSettings.dailyPairScreens(wallpaperMode).isNotEmpty()) {
+                DailyPairNote(scheduleSettings.dailyPair)
+            }
+            if (hasAlbumSelected && intervalScreens.isNotEmpty()) {
                 if (wallpaperMode == WallpaperMode.STATIC) {
                     if (!scheduleSettings.usesSeparateIntervals) {
                         TimeIntervalPicker(
@@ -183,20 +192,24 @@ fun WallpaperScreen(
                             }
                         )
                     } else {
-                        TimeIntervalPicker(
-                            title = stringResource(R.string.lock_screen_btn),
-                            minutes = scheduleSettings.lockIntervalMinutes,
-                            onMinutesChange = { minutes ->
-                                onUpdateScheduleSettings { it.copy(lockIntervalMinutes = minutes) }
-                            }
-                        )
-                        TimeIntervalPicker(
-                            title = stringResource(R.string.home_screen_btn),
-                            minutes = scheduleSettings.homeIntervalMinutes,
-                            onMinutesChange = { minutes ->
-                                onUpdateScheduleSettings { it.copy(homeIntervalMinutes = minutes) }
-                            }
-                        )
+                        if (ScreenType.LOCK in intervalScreens) {
+                            TimeIntervalPicker(
+                                title = stringResource(R.string.lock_screen_btn),
+                                minutes = scheduleSettings.lockIntervalMinutes,
+                                onMinutesChange = { minutes ->
+                                    onUpdateScheduleSettings { it.copy(lockIntervalMinutes = minutes) }
+                                }
+                            )
+                        }
+                        if (ScreenType.HOME in intervalScreens) {
+                            TimeIntervalPicker(
+                                title = stringResource(R.string.home_screen_btn),
+                                minutes = scheduleSettings.homeIntervalMinutes,
+                                onMinutesChange = { minutes ->
+                                    onUpdateScheduleSettings { it.copy(homeIntervalMinutes = minutes) }
+                                }
+                            )
+                        }
                     }
                 } else {
                     TimeIntervalPicker(
@@ -475,3 +488,14 @@ private val imageEffects = listOf(
         { e, v -> e.copy(enableGrayscale = v) }, { e, v -> e.copy(grayscalePercentage = v) }
     )
 )
+
+@Composable
+private fun DailyPairNote(pair: DailyPair) {
+    val format = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
+    Text(
+        text = stringResource(R.string.daily_pair_note, pair.dayAt.format(format), pair.nightAt.format(format)),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+    )
+}

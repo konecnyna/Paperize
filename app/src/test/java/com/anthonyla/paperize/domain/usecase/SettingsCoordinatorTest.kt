@@ -285,4 +285,54 @@ class SettingsCoordinatorTest {
         coordinator.updateScheduleSettings { it.copy(shuffleEnabled = !it.shuffleEnabled) }
         coVerify(exactly = 1) { wallpapers.clearAllQueues() }
     }
+
+    @Test fun `selecting a live album while rotating shows a photo from it straight away, once`() = runTest {
+        mode = WallpaperMode.LIVE
+        history += ScheduleSettings(enableChanger = true, liveAlbumId = "old")
+
+        coordinator.selectAlbum(ScreenType.LIVE, "seasonal-new")
+
+        verify(exactly = 1) { actions.change(any()) }
+        verify(exactly = 1) { actions.change(ScreenType.LIVE) }
+    }
+
+    @Test fun `selecting a live album while the changer is off changes nothing`() = runTest {
+        mode = WallpaperMode.LIVE
+        history += ScheduleSettings()
+
+        coordinator.selectAlbum(ScreenType.LIVE, "seasonal-new")
+
+        verify(exactly = 0) { actions.change(any()) }
+    }
+
+    @Test fun `switching the changer on for a two-a-day screen applies one wallpaper now`() = runTest {
+        mode = WallpaperMode.LIVE
+        every { actions.isLiveWallpaperActive() } returns true
+        history += ScheduleSettings(liveAlbumId = "seasonal-x")
+
+        coordinator.setChangerEnabled(true)
+
+        verify(exactly = 1) { actions.change(ScreenType.LIVE) }
+        verify { scheduler.updateSchedules(stored, WallpaperMode.LIVE, ScheduleUpdate.ChangerToggled) }
+    }
+
+    @Test fun `switching the changer on for an interval screen leaves the immediate change to the job`() = runTest {
+        history += ScheduleSettings(homeEnabled = true, homeAlbumId = "family")
+
+        coordinator.setChangerEnabled(true)
+
+        verify(exactly = 0) { actions.change(any()) }
+    }
+
+    @Test fun `the next slot is planned only while the screen still rotates on two changes a day`() = runTest {
+        history += ScheduleSettings(enableChanger = true, homeEnabled = true, homeAlbumId = "seasonal-x")
+        coordinator.scheduleNextSlot(ScreenType.HOME)
+        verify(exactly = 1) { scheduler.scheduleNextSlot(ScreenType.HOME, stored) }
+
+        history += stored.copy(enableChanger = false)
+        coordinator.scheduleNextSlot(ScreenType.HOME)
+        history += stored.copy(enableChanger = true, homeAlbumId = "family")
+        coordinator.scheduleNextSlot(ScreenType.HOME)
+        verify(exactly = 1) { scheduler.scheduleNextSlot(any(), any()) }
+    }
 }

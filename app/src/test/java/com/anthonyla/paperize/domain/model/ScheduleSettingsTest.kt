@@ -76,4 +76,18 @@ class ScheduleSettingsTest {
         assertEquals(30, separate.copy(homeEnabled = false).intervalMinutes(ScreenType.LOCK))
         assertEquals(30, separate.copy(lockEnabled = false).intervalMinutes(ScreenType.LOCK))
     }
+
+    @Test fun `only screens on an interval album get an interval picker`() {
+        val settings = ScheduleSettings(
+            homeEnabled = true, homeAlbumId = "seasonal-x", lockEnabled = true, lockAlbumId = "family"
+        )
+        assertEquals(setOf(ScreenType.LOCK), settings.intervalScreens(WallpaperMode.STATIC))
+        assertEquals(setOf(ScreenType.HOME), settings.dailyPairScreens(WallpaperMode.STATIC))
+        val interval = settings.copy(seasonalCadence = RotationCadence.INTERVAL)
+        assertEquals(setOf(ScreenType.HOME, ScreenType.LOCK), interval.intervalScreens(WallpaperMode.STATIC))
+        assertEquals(emptySet<ScreenType>(), interval.dailyPairScreens(WallpaperMode.STATIC))
+        val live = ScheduleSettings(liveAlbumId = "seasonal-x")
+        assertEquals(emptySet<ScreenType>(), live.intervalScreens(WallpaperMode.LIVE))
+        assertEquals(setOf(ScreenType.LIVE), live.dailyPairScreens(WallpaperMode.LIVE))
+    }
 }

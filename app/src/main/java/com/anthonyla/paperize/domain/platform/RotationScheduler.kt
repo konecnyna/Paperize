@@ -19,5 +19,7 @@ interface RotationScheduler {
 
     fun resetAfterManualChange(screenType: ScreenType, settings: ScheduleSettings, wallpaperMode: WallpaperMode)
 
+    fun scheduleNextSlot(screenType: ScreenType, settings: ScheduleSettings)
+
     fun cancelAll()
 }

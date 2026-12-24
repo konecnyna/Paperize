@@ -13,11 +13,16 @@ import androidx.room.withTransaction
 import com.anthonyla.paperize.BuildConfig
 import com.anthonyla.paperize.data.database.PaperizeDatabase
 import com.anthonyla.paperize.data.database.entities.AlbumEntity
+import com.anthonyla.paperize.data.database.entities.PhotoCandidateEntity
 import com.anthonyla.paperize.data.database.entities.PhotoCreditEntity
 import com.anthonyla.paperize.data.database.entities.SeasonalRuleEntity
-import com.anthonyla.paperize.domain.model.NIGHT_GLARE_MAX
+import com.anthonyla.paperize.domain.model.AlbumBuffer
+import com.anthonyla.paperize.domain.model.BUFFER_TARGET_RANGE
+import com.anthonyla.paperize.domain.model.BufferedPhoto
+import com.anthonyla.paperize.domain.model.DEFAULT_BUFFER_TARGET
 import com.anthonyla.paperize.domain.model.NightSettings
 import com.anthonyla.paperize.domain.model.NightWindow
+import com.anthonyla.paperize.domain.model.PhotoCandidate
 import com.anthonyla.paperize.domain.model.PhotoCredit
 import com.anthonyla.paperize.domain.model.SEASONAL_ALBUM_PREFIX
 import com.anthonyla.paperize.domain.model.SavedPhoto
@@ -25,6 +30,7 @@ import com.anthonyla.paperize.domain.model.SeasonalOutcome
 import com.anthonyla.paperize.domain.model.SeasonalRule
 import com.anthonyla.paperize.domain.model.SeasonalStatus
 import com.anthonyla.paperize.domain.model.UnmeasuredPhoto
+import com.anthonyla.paperize.domain.model.UnsplashQuota
 import com.anthonyla.paperize.domain.model.Wallpaper
 import com.anthonyla.paperize.domain.model.defaultSeasonalRules
 import com.anthonyla.paperize.domain.model.parseRuleDay
@@ -60,7 +66,11 @@ private val KEEP_SEASONAL_UNALTERED = booleanPreferencesKey("keep_seasonal_unalt
 
 private fun lastSearchKey(albumId: String) = longPreferencesKey("last_search_$albumId")
 
-private fun nightTopUpKey(albumId: String) = booleanPreferencesKey("night_top_up_$albumId")
+private fun dailySearchKey(albumId: String) = longPreferencesKey("daily_search_$albumId")
+
+private val BUFFER_TARGET = intPreferencesKey("buffer_target")
+private val QUOTA_REMAINING = intPreferencesKey("quota_remaining")
+private val QUOTA_AT = longPreferencesKey("quota_at")
 
 @Singleton
 class SeasonalRepositoryImpl @Inject constructor(
@@ -70,6 +80,7 @@ class SeasonalRepositoryImpl @Inject constructor(
     @param:SeasonalStore private val store: DataStore<Preferences>
 ) : SeasonalRepository {
     private val dao = database.seasonalDao()
+    private val candidateDao = database.candidateDao()
     private val photosDir = File(context.filesDir, PHOTOS_DIR)
     private val seedMutex = Mutex()
 
@@ -123,8 +134,6 @@ class SeasonalRepositoryImpl @Inject constructor(
 
     override suspend fun countPhotos(albumId: String): Int = dao.countWallpapers(albumId)
 
-    override suspend fun getUnsplashIds(albumId: String): Set<String> = dao.getUnsplashIds(albumId).toSet()
-
     override suspend fun getSeasonalAlbumIds(): List<String> = dao.getAlbumIdsWithPrefix(SEASONAL_ALBUM_PREFIX)
 
     override fun photoFile(albumId: String, unsplashId: String): File =
@@ -137,7 +146,7 @@ class SeasonalRepositoryImpl @Inject constructor(
             Wallpaper(
                 id = newId(), albumId = rule.albumId, uri = photo.uri,
                 fileName = "${photo.credit.photographer} · ${photo.credit.unsplashId}", dateModified = now,
-                glare = photo.glare
+                addedAt = now, glare = photo.glare
             )
         }
         database.withTransaction {
@@ -156,7 +165,8 @@ class SeasonalRepositoryImpl @Inject constructor(
 
     override suspend fun deleteAlbum(albumId: String) {
         albumRepository.deleteAlbum(albumId)
-        store.edit { it.remove(nightTopUpKey(albumId)) }
+        candidateDao.deleteAlbumCandidates(albumId)
+        store.edit { it.remove(dailySearchKey(albumId)) }
         withContext(Dispatchers.IO) { File(photosDir, albumId).deleteRecursively() }
     }
 
@@ -181,19 +191,68 @@ class SeasonalRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun countNightFriendly(albumId: String): Int =
-        database.wallpaperDao().countWithGlareAtMost(albumId, NIGHT_GLARE_MAX)
-
     override suspend fun getUnmeasuredPhotos(albumId: String): List<UnmeasuredPhoto> =
         database.wallpaperDao().getUnmeasured(albumId).map { UnmeasuredPhoto(it.id, it.uri) }
 
     override suspend fun setGlare(wallpaperId: String, glare: Float) =
         database.wallpaperDao().setGlare(wallpaperId, glare)
 
-    override suspend fun isNightTopUpDone(albumId: String): Boolean = store.data.first()[nightTopUpKey(albumId)] == true
+    override suspend fun getBuffer(albumId: String): AlbumBuffer = database.withTransaction {
+        AlbumBuffer(
+            candidates = candidateDao.getCandidates(albumId).map { it.toDomain() },
+            photos = candidateDao.getBufferedPhotos(albumId).map { BufferedPhoto(it.id, it.unsplashId, it.glare, it.addedAt) },
+            currentWallpaperIds = candidateDao.getCurrentWallpaperIds(albumId).toSet()
+        )
+    }
 
-    override suspend fun markNightTopUpDone(albumId: String) {
-        store.edit { it[nightTopUpKey(albumId)] = true }
+    override suspend fun addCandidates(candidates: List<PhotoCandidate>) =
+        candidateDao.insertCandidates(candidates.map { it.toEntity() })
+
+    override suspend fun forgetCandidates(albumId: String, unsplashIds: List<String>) {
+        if (unsplashIds.isNotEmpty()) candidateDao.deleteCandidates(albumId, unsplashIds)
+    }
+
+    override suspend fun markShown(albumId: String, unsplashId: String, at: Long) =
+        candidateDao.markUsed(albumId, unsplashId, at)
+
+    override suspend fun setCandidateGlare(albumId: String, unsplashId: String, glare: Float) =
+        candidateDao.setGlare(albumId, unsplashId, glare)
+
+    override suspend fun removePhotos(albumId: String, photos: List<BufferedPhoto>) {
+        if (photos.isEmpty()) return
+        albumRepository.removeWallpapersFromAlbum(albumId, photos.map { it.wallpaperId })
+        withContext(Dispatchers.IO) {
+            photos.mapNotNull { it.unsplashId }.forEach { photoFile(albumId, it).delete() }
+        }
+    }
+
+    override fun countCandidates(albumId: String): Flow<Int> = candidateDao.countCandidates(albumId)
+
+    override fun getDailySearchAt(albumId: String): Flow<Long?> = store.data.map { it[dailySearchKey(albumId)] }
+
+    override suspend fun setDailySearchAt(albumId: String, at: Long) {
+        store.edit { it[dailySearchKey(albumId)] = at }
+    }
+
+    override fun getBufferTarget(): Flow<Int> = store.data.map { prefs ->
+        prefs[BUFFER_TARGET]?.coerceIn(BUFFER_TARGET_RANGE) ?: DEFAULT_BUFFER_TARGET
+    }
+
+    override suspend fun setBufferTarget(target: Int) {
+        store.edit { it[BUFFER_TARGET] = target.coerceIn(BUFFER_TARGET_RANGE) }
+    }
+
+    override suspend fun getQuota(): UnsplashQuota? {
+        val prefs = store.data.first()
+        val remaining = prefs[QUOTA_REMAINING] ?: return null
+        return UnsplashQuota(remaining, prefs[QUOTA_AT] ?: return null)
+    }
+
+    override suspend fun setQuota(quota: UnsplashQuota) {
+        store.edit {
+            it[QUOTA_REMAINING] = quota.remaining
+            it[QUOTA_AT] = quota.at
+        }
     }
 
     override fun photoUri(file: File): String =
@@ -212,6 +271,16 @@ private fun SeasonalRule.toEntity() =
 
 private fun SeasonalRuleEntity.toDomain() = SeasonalRule(
     id, query, checkNotNull(parseRuleDay(fromDay)), checkNotNull(parseRuleDay(toDay)), priority, enabled
+)
+
+private fun PhotoCandidate.toEntity() = PhotoCandidateEntity(
+    albumId, unsplashId, rawUrl, thumbUrl, creditName, creditUrl, photoUrl, downloadLocation, colorHex, glare,
+    fetchedAt, usedCount, lastUsedAt
+)
+
+private fun PhotoCandidateEntity.toDomain() = PhotoCandidate(
+    albumId, unsplashId, rawUrl, thumbUrl, creditName, creditUrl, photoUrl, downloadLocation, colorHex, glare,
+    fetchedAt, usedCount, lastUsedAt
 )
 
 private fun newId() = UUID.randomUUID().toString()

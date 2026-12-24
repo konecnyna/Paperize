@@ -17,10 +17,11 @@ import kotlinx.serialization.json.Json
 
 class UnsplashHttpSource @Inject constructor() : UnsplashSource {
 
-    override suspend fun searchPortrait(key: String, query: String, perPage: Int): UnsplashSearch =
+    override suspend fun searchPortrait(key: String, query: String, perPage: Int, page: Int, latest: Boolean): UnsplashSearch =
         withContext(Dispatchers.IO) {
             val q = URLEncoder.encode(query, "UTF-8")
-            val url = "$API/search/photos?query=$q&orientation=portrait&per_page=$perPage"
+            val order = if (latest) "&order_by=latest" else ""
+            val url = "$API/search/photos?query=$q&orientation=portrait&per_page=$perPage&page=$page$order"
             open(url, key).withResponse { connection ->
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
                 UnsplashSearch(
@@ -39,8 +40,11 @@ class UnsplashHttpSource @Inject constructor() : UnsplashSource {
         check(partial.renameTo(target)) { "Could not save ${target.name}" }
     }
 
-    override suspend fun trackDownload(key: String, downloadLocation: String) = withContext(Dispatchers.IO) {
-        open(downloadLocation, key).withResponse { it.inputStream.close() }
+    override suspend fun trackDownload(key: String, downloadLocation: String): Int? = withContext(Dispatchers.IO) {
+        open(downloadLocation, key).withResponse { connection ->
+            connection.inputStream.close()
+            connection.getHeaderField(RATE_LIMIT_REMAINING)?.toIntOrNull()
+        }
     }
 
     private fun open(url: String, key: String?): HttpURLConnection =
@@ -71,17 +75,17 @@ class UnsplashHttpSource @Inject constructor() : UnsplashSource {
 
 private val json = Json { ignoreUnknownKeys = true }
 
-/** Sized for a portrait phone screen; the image CDN resizes from the raw URL. */
 internal fun parseSearch(body: String): List<UnsplashPhoto> =
     json.decodeFromString<SearchResponse>(body).results.map { photo ->
-        val separator = if ('?' in photo.urls.raw) '&' else '?'
         UnsplashPhoto(
             id = photo.id,
-            imageUrl = "${photo.urls.raw}${separator}fm=jpg&q=85&w=2000&fit=max",
+            rawUrl = photo.urls.raw,
             downloadLocation = photo.links.downloadLocation,
             photographer = photo.user.name,
             photographerUrl = photo.user.links.html,
-            photoUrl = photo.links.html
+            photoUrl = photo.links.html,
+            thumbUrl = photo.urls.thumb ?: photo.urls.raw,
+            color = photo.color
         )
     }
 
@@ -89,10 +93,16 @@ internal fun parseSearch(body: String): List<UnsplashPhoto> =
 private data class SearchResponse(val results: List<PhotoJson>)
 
 @Serializable
-private data class PhotoJson(val id: String, val urls: UrlsJson, val links: PhotoLinksJson, val user: UserJson)
+private data class PhotoJson(
+    val id: String,
+    val urls: UrlsJson,
+    val links: PhotoLinksJson,
+    val user: UserJson,
+    val color: String? = null
+)
 
 @Serializable
-private data class UrlsJson(val raw: String)
+private data class UrlsJson(val raw: String, val thumb: String? = null)
 
 @Serializable
 private data class PhotoLinksJson(val html: String, @SerialName("download_location") val downloadLocation: String)

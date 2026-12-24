@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.anthonyla.paperize.core.ScreenType
+import com.anthonyla.paperize.data.database.dao.BufferedPhotoRow
+import com.anthonyla.paperize.data.database.entities.PhotoCandidateEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -105,7 +107,59 @@ class LibraryMigrationInstrumentedTest {
                 assertEquals(0, db.wallpaperDao().countWithGlareAtMost("seasonal-rule", 0.2f))
                 db.wallpaperDao().setGlare("tree", 0.05f)
                 assertEquals(1, db.wallpaperDao().countWithGlareAtMost("seasonal-rule", 0.2f))
-                db.openHelper.readableDatabase.query("PRAGMA user_version").use { it.moveToFirst(); assertEquals(8, it.getInt(0)) }
+                db.openHelper.readableDatabase.query("PRAGMA user_version").use { it.moveToFirst(); assertEquals(9, it.getInt(0)) }
+                db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+            } finally { db.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test fun seasonalVersionEightGainsCandidatesAndKeepsAlbumsPhotosRulesCreditsAndCurrent() = runBlocking {
+        val name = "migration-test-seasonal-8"
+        context.deleteDatabase(name)
+        try {
+            createFromSchema(name, 8)
+            SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.setForeignKeyConstraintsEnabled(true)
+                db.execSQL("INSERT INTO albums (id, name, coverUri, modifiedAt) VALUES ('seasonal-rule', 'Seasonal · Christmas lights', 'content://tree', 1)")
+                db.execSQL("INSERT INTO albums (id, name, coverUri, modifiedAt) VALUES ('family', 'Family', NULL, 2)")
+                db.execSQL("INSERT INTO wallpapers (id, albumId, folderId, uri, fileName, dateModified, displayOrder, addedAt, glare) VALUES ('tree', 'seasonal-rule', NULL, 'content://tree', 'Ann · abc', 5, 0, 42, 0.05)")
+                db.execSQL("INSERT INTO wallpapers (id, albumId, folderId, uri, fileName, dateModified, displayOrder, addedAt, glare) VALUES ('snow', 'seasonal-rule', NULL, 'content://snow', 'Bo · def', 6, 1, 43, 0.85)")
+                db.execSQL("INSERT INTO wallpapers (id, albumId, folderId, uri, fileName, dateModified, displayOrder, addedAt, glare) VALUES ('kid', 'family', NULL, 'content://kid', 'kid.jpg', 7, 0, 44, NULL)")
+                db.execSQL("INSERT INTO wallpaper_queue (albumId, wallpaperId, screenType, queuePosition) VALUES ('seasonal-rule', 'snow', 'HOME', 0)")
+                db.execSQL("INSERT INTO wallpaper_current (albumId, screenType, wallpaperId) VALUES ('seasonal-rule', 'LIVE', 'tree')")
+                db.execSQL("INSERT INTO seasonal_rules VALUES ('rule', 'christmas lights', '12-20', '12-26', 20, 1)")
+                db.execSQL("INSERT INTO photo_credits VALUES ('tree', 'abc', 'Ann', 'https://unsplash.com/@ann', 'https://unsplash.com/photos/abc')")
+                db.execSQL("INSERT INTO photo_credits VALUES ('snow', 'def', 'Bo', 'https://unsplash.com/@bo', 'https://unsplash.com/photos/def')")
+                db.version = 8
+            }
+            val db = Room.databaseBuilder(context, PaperizeDatabase::class.java, name)
+                .addMigrations(*LIBRARY_MIGRATIONS).build()
+            try {
+                db.openHelper.readableDatabase.query("PRAGMA user_version").use { it.moveToFirst(); assertEquals(9, it.getInt(0)) }
+                assertEquals("Seasonal · Christmas lights", db.albumDao().getAlbumById("seasonal-rule")?.name)
+                assertEquals("Family", db.albumDao().getAlbumById("family")?.name)
+                assertEquals(listOf("christmas lights"), db.seasonalDao().getRules().first().map { it.query })
+                assertEquals("Ann", db.seasonalDao().getCredit("tree").first()?.photographer)
+                assertEquals("Bo", db.seasonalDao().getCredit("snow").first()?.photographer)
+                assertEquals(0.05f, db.wallpaperDao().getWallpaperById("tree")!!.glare)
+                assertEquals("kid.jpg", db.wallpaperDao().getWallpaperById("kid")?.fileName)
+                assertEquals(listOf("snow"), db.wallpaperQueueDao().getQueuedWallpaperIds("seasonal-rule", ScreenType.HOME))
+                assertEquals("tree", db.wallpaperCurrentDao().getCurrentWallpaperFlow("seasonal-rule", ScreenType.LIVE).first()?.id)
+
+                val candidates = db.candidateDao()
+                assertTrue(candidates.getCandidates("seasonal-rule").isEmpty())
+                assertEquals(
+                    listOf(BufferedPhotoRow("tree", "abc", 0.05f, 42), BufferedPhotoRow("snow", "def", 0.85f, 43)),
+                    candidates.getBufferedPhotos("seasonal-rule")
+                )
+                assertEquals(listOf("tree"), candidates.getCurrentWallpaperIds("seasonal-rule"))
+                val fresh = PhotoCandidateEntity("seasonal-rule", "ghi", "raw", "thumb", "Cy", "cu", "pu", "dl", "#101010", null, 9, 0, null)
+                candidates.insertCandidates(listOf(fresh, fresh.copy(creditName = "duplicate")))
+                candidates.markUsed("seasonal-rule", "ghi", 50)
+                val stored = candidates.getCandidates("seasonal-rule").single()
+                assertEquals("Cy", stored.creditName)
+                assertEquals(1, stored.usedCount)
+                assertEquals(50L, stored.lastUsedAt)
                 db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
             } finally { db.close() }
         } finally { context.deleteDatabase(name) }

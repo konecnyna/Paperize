@@ -51,14 +51,9 @@ class WallpaperPreparer @Inject constructor(
         shuffle: Boolean,
         open: suspend (Wallpaper) -> T?
     ): Pair<Wallpaper, T>? {
-        val candidates = runCatchingCancellable { seasonalNight.candidates(albumId, screenType, shuffle) }
-            .onFailure { Log.w(TAG, "Night selection failed; using the day rotation", it) }
-            .getOrNull() ?: return null
-        for (candidate in candidates) {
-            currentCoroutineContext().ensureActive()
-            open(candidate)?.let { return candidate to it }
-        }
-        return null
+        return runCatchingCancellable { seasonalNight.pick(albumId, screenType, shuffle, open) }
+            .onFailure { Log.w(TAG, "Seasonal selection failed; using the album rotation", it) }
+            .getOrNull()
     }
 
     suspend fun render(wallpaper: Wallpaper, screen: StaticScreen, settings: ScheduleSettings): Bitmap? =
@@ -111,6 +106,7 @@ class WallpaperPreparer @Inject constructor(
 
     private suspend fun recordCurrent(albumId: String, screen: ScreenType, wallpaperId: String): Boolean =
         runCatchingCancellable { wallpaperRepository.setCurrentWallpaper(albumId, screen, wallpaperId) }
+            .onSuccess { seasonalNight.onShown(albumId) }
             .onFailure { Log.e(TAG, "Applied wallpaper could not be recorded as current", it) }
             .isSuccess
 

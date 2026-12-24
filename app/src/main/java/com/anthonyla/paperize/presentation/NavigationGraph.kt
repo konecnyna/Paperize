@@ -7,8 +7,11 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -27,6 +30,7 @@ import com.anthonyla.paperize.presentation.common.navigation.StartupRoute
 import com.anthonyla.paperize.presentation.common.navigation.WallpaperModeSelectionRoute
 import com.anthonyla.paperize.presentation.common.navigation.WallpaperViewRoute
 import com.anthonyla.paperize.presentation.screens.album_view.AlbumViewScreen
+import com.anthonyla.paperize.presentation.screens.album_view.SeasonalAlbumViewModel
 import com.anthonyla.paperize.presentation.screens.folder_view.FolderViewScreen
 import com.anthonyla.paperize.presentation.screens.home.HomeScreen
 import com.anthonyla.paperize.presentation.screens.notification.NotificationPermissionScreen
@@ -124,12 +128,14 @@ fun NavigationGraph(
         }
 
         composable<AlbumRoute> {
+            val seasonalInfo by hiltViewModel<SeasonalAlbumViewModel>().info.collectAsStateWithLifecycle()
             AlbumViewScreen(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToFolder = { folderId ->
                     navController.navigate(FolderRoute(folderId))
                 },
-                onNavigateToWallpaperView = viewWallpaper
+                onNavigateToWallpaperView = viewWallpaper,
+                seasonalInfo = seasonalInfo
             )
         }
 

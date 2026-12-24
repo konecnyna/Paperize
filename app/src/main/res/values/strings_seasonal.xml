@@ -44,7 +44,27 @@
   <string name="night_window_invalid">Enter both times as HH:mm, for example 21:00.</string>
   <string name="keep_seasonal_unaltered">Keep seasonal photos unaltered</string>
   <string name="keep_seasonal_unaltered_description">Adaptive brightness leaves photos in seasonal albums as they are.</string>
+  <string name="seasonal_changes">Changes</string>
+  <string name="two_changes_a_day">Two changes a day</string>
+  <string name="two_changes_a_day_description">Screens showing a seasonal album change once at each time below and not in between. Off: they follow the interval set for the screen.</string>
+  <string name="change_times">Change times</string>
+  <string name="day_change">Day (HH:mm)</string>
+  <string name="night_change">Night (HH:mm)</string>
+  <string name="buffer_size">Photos kept ready</string>
+  <plurals name="buffer_size_description">
+    <item quantity="one">%1$d photo is downloaded ahead. More are fetched when fewer than %2$d are left.</item>
+    <item quantity="other">%1$d photos are downloaded ahead. More are fetched when fewer than %2$d are left.</item>
+  </plurals>
+  <plurals name="album_candidates_searched">
+    <item quantity="one">%1$d photo found · last searched %2$s</item>
+    <item quantity="other">%1$d photos found · last searched %2$s</item>
+  </plurals>
+  <plurals name="album_candidates_never_searched">
+    <item quantity="one">%1$d photo found · not searched yet</item>
+    <item quantity="other">%1$d photos found · not searched yet</item>
+  </plurals>
   <string name="glare_night">Night</string>
   <string name="glare_both">Both</string>
   <string name="glare_day">Day</string>
+  <string name="daily_pair_note">Seasonal albums change at %1$s and %2$s. Set the times in Seasonal wallpapers.</string>
 </resources>

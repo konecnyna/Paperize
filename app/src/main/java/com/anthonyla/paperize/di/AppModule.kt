@@ -13,6 +13,7 @@ import com.anthonyla.paperize.data.seasonal.SeasonalRepositoryImpl
 import com.anthonyla.paperize.data.seasonal.UnsplashHttpSource
 import com.anthonyla.paperize.data.source.AndroidDocumentSource
 import com.anthonyla.paperize.domain.platform.RotationScheduler
+import com.anthonyla.paperize.domain.platform.SeasonalRefresh
 import com.anthonyla.paperize.domain.platform.WallpaperActions
 import com.anthonyla.paperize.domain.repository.AlbumRepository
 import com.anthonyla.paperize.domain.repository.SeasonalRepository
@@ -25,7 +26,7 @@ import com.anthonyla.paperize.domain.source.GlareMeter
 import com.anthonyla.paperize.service.AndroidSystemNightMode
 import com.anthonyla.paperize.service.AndroidWallpaperActions
 import com.anthonyla.paperize.service.image.AndroidGlareMeter
-import com.anthonyla.paperize.service.wallpaper.NightSelection
+import com.anthonyla.paperize.service.wallpaper.SeasonalSelection
 import com.anthonyla.paperize.service.wallpaper.SeasonalNight
 import com.anthonyla.paperize.service.worker.WallpaperScheduler
 import dagger.Module
@@ -87,5 +88,8 @@ object AppModule {
     fun provideSystemNightMode(nightMode: AndroidSystemNightMode): SystemNightMode = nightMode
 
     @Provides
-    fun provideSeasonalNight(selection: NightSelection): SeasonalNight = selection
+    fun provideSeasonalNight(selection: SeasonalSelection): SeasonalNight = selection
+
+    @Provides
+    fun provideSeasonalRefresh(scheduler: WallpaperScheduler): SeasonalRefresh = SeasonalRefresh { scheduler.syncSeasonsNow() }
 }

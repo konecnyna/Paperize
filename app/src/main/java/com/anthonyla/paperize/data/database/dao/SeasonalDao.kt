@@ -41,9 +41,6 @@ interface SeasonalDao {
     @Query("SELECT COUNT(*) FROM wallpapers WHERE albumId = :albumId")
     suspend fun countWallpapers(albumId: String): Int
 
-    @Query("SELECT c.unsplashId FROM photo_credits c JOIN wallpapers w ON w.id = c.wallpaperId WHERE w.albumId = :albumId")
-    suspend fun getUnsplashIds(albumId: String): List<String>
-
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCredits(credits: List<PhotoCreditEntity>)
 

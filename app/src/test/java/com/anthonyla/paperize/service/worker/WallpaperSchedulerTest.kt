@@ -8,6 +8,7 @@ import androidx.work.Operation
 import androidx.work.WorkManager
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
+import com.anthonyla.paperize.domain.model.RotationCadence
 import com.anthonyla.paperize.domain.model.ScheduleSettings
 import com.anthonyla.paperize.domain.platform.ScheduleUpdate
 import io.mockk.every
@@ -19,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class WallpaperSchedulerTest {
     private val context = mockk<Context>()
@@ -27,6 +29,9 @@ class WallpaperSchedulerTest {
     private val enqueued = mutableListOf<Pair<String, ExistingPeriodicWorkPolicy>>()
     private val cancelled = mutableListOf<String>()
     private val oneTime = mutableListOf<Pair<String, ExistingWorkPolicy>>()
+    private val requests = mutableListOf<OneTimeWorkRequest>()
+    private val slots = ScreenType.entries.map { WORK_NAME_SLOT_PREFIX + it.name.lowercase() }.toSet()
+    private val seasonalHome = ScheduleSettings(enableChanger = true, homeEnabled = true, homeAlbumId = "seasonal-x")
     private lateinit var scheduler: WallpaperScheduler
 
     @Before
@@ -39,6 +44,7 @@ class WallpaperSchedulerTest {
         }
         every { workManager.enqueueUniqueWork(any(), any(), any<OneTimeWorkRequest>()) } answers {
             oneTime += firstArg<String>() to secondArg<ExistingWorkPolicy>()
+            requests += thirdArg<OneTimeWorkRequest>()
             operation
         }
         every { workManager.cancelUniqueWork(any()) } answers {
@@ -61,7 +67,7 @@ class WallpaperSchedulerTest {
             WallpaperMode.STATIC
         )
         assertEquals(listOf(WORK_NAME_LOCK, WORK_NAME_REFRESH), enqueued.map { it.first })
-        assertEquals(setOf(WORK_NAME_HOME, WORK_NAME_BOTH, WORK_NAME_LIVE), cancelled.toSet())
+        assertEquals(setOf(WORK_NAME_HOME, WORK_NAME_BOTH, WORK_NAME_LIVE) + slots, cancelled.toSet())
     }
 
     @Test
@@ -72,7 +78,7 @@ class WallpaperSchedulerTest {
         )
         assertTrue(enqueued.isEmpty())
         assertEquals(setOf(WORK_NAME_HOME, WORK_NAME_LOCK, WORK_NAME_BOTH,
-            WORK_NAME_LIVE, WORK_NAME_REFRESH), cancelled.toSet())
+            WORK_NAME_LIVE, WORK_NAME_REFRESH) + slots, cancelled.toSet())
     }
 
     @Test
@@ -84,7 +90,7 @@ class WallpaperSchedulerTest {
         assertEquals(WORK_NAME_REFRESH, enqueued.single().first)
         assertEquals(ExistingPeriodicWorkPolicy.KEEP, enqueued.single().second)
         assertEquals(setOf(WORK_NAME_HOME, WORK_NAME_LOCK, WORK_NAME_BOTH,
-            WORK_NAME_LIVE), cancelled.toSet())
+            WORK_NAME_LIVE) + slots, cancelled.toSet())
     }
 
     @Test
@@ -124,5 +130,48 @@ class WallpaperSchedulerTest {
     fun `returning to the app again joins the album scan already queued`() {
         scheduler.refreshAlbumsNow()
         assertEquals(ExistingWorkPolicy.KEEP, oneTime.single().second)
+    }
+
+    @Test
+    fun `a seasonal screen on two changes a day gets one change at the next slot and no interval job`() {
+        scheduler.updateSchedules(seasonalHome, WallpaperMode.STATIC)
+
+        assertEquals(listOf(WORK_NAME_REFRESH), enqueued.map { it.first })
+        assertEquals(listOf("wallpaper_slot_home" to ExistingWorkPolicy.REPLACE), oneTime)
+        assertTrue(WORK_NAME_HOME in cancelled)
+        val spec = requests.single().workSpec
+        assertTrue(spec.input.getBoolean("slot", false))
+        assertTrue(spec.initialDelay in 1..TimeUnit.HOURS.toMillis(14))
+    }
+
+    @Test
+    fun `opening the app keeps the pending slot instead of restarting it`() {
+        scheduler.updateSchedules(seasonalHome, WallpaperMode.STATIC, ScheduleUpdate.Resume)
+        assertEquals(ExistingWorkPolicy.KEEP, oneTime.single().second)
+    }
+
+    @Test
+    fun `a manual change re-plans the slot and the worker chains the next one after itself`() {
+        scheduler.resetAfterManualChange(ScreenType.HOME, seasonalHome, WallpaperMode.STATIC)
+        scheduler.scheduleNextSlot(ScreenType.HOME, seasonalHome)
+
+        assertEquals(
+            listOf(
+                "wallpaper_slot_home" to ExistingWorkPolicy.REPLACE,
+                "wallpaper_slot_home" to ExistingWorkPolicy.APPEND_OR_REPLACE
+            ),
+            oneTime
+        )
+        assertTrue(enqueued.isEmpty())
+    }
+
+    @Test
+    fun `interval cadence keeps seasonal albums and other albums on the periodic job`() {
+        scheduler.updateSchedules(seasonalHome.copy(seasonalCadence = RotationCadence.INTERVAL), WallpaperMode.STATIC)
+        scheduler.updateSchedules(seasonalHome.copy(homeAlbumId = "family"), WallpaperMode.STATIC)
+
+        assertEquals(listOf(WORK_NAME_HOME, WORK_NAME_REFRESH, WORK_NAME_HOME, WORK_NAME_REFRESH), enqueued.map { it.first })
+        assertTrue(oneTime.isEmpty())
+        assertTrue("wallpaper_slot_home" in cancelled)
     }
 }

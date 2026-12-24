@@ -2,11 +2,21 @@ package com.anthonyla.paperize.service.seasonal
 
 import android.util.Log
 import com.anthonyla.paperize.core.runCatchingCancellable
-import com.anthonyla.paperize.domain.model.SavedPhoto
-import com.anthonyla.paperize.domain.model.PhotoCredit
+import com.anthonyla.paperize.domain.model.CANDIDATE_CAP
+import com.anthonyla.paperize.domain.model.PhotoCandidate
+import com.anthonyla.paperize.domain.model.SEARCH_PER_PAGE
 import com.anthonyla.paperize.domain.model.SeasonalOutcome
 import com.anthonyla.paperize.domain.model.SeasonalRule
 import com.anthonyla.paperize.domain.model.SeasonalStatus
+import com.anthonyla.paperize.domain.model.UnsplashQuota
+import com.anthonyla.paperize.domain.model.evictions
+import com.anthonyla.paperize.domain.model.isSearchDue
+import com.anthonyla.paperize.domain.model.prunable
+import com.anthonyla.paperize.domain.model.quotaCovers
+import com.anthonyla.paperize.domain.model.refillCount
+import com.anthonyla.paperize.domain.model.refillOrder
+import com.anthonyla.paperize.domain.model.remainingAt
+import com.anthonyla.paperize.domain.model.searchPage
 import com.anthonyla.paperize.domain.model.winnerOn
 import com.anthonyla.paperize.domain.repository.SeasonalRepository
 import com.anthonyla.paperize.domain.repository.SettingsRepository
@@ -19,21 +29,15 @@ import com.anthonyla.paperize.domain.usecase.SettingsCoordinator
 import com.anthonyla.paperize.service.wallpaper.WallpaperChangeLock
 import java.io.IOException
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
-/**
- * Fills the albums of today's and tomorrow's winning rules from Unsplash, moves screens that
- * follow the season onto today's album, and prunes albums of rules that ended a week ago.
- * Network failures only cost freshness: screens stay on the album they already show.
- */
 @Singleton
 class SeasonalSync @Inject constructor(
     private val seasonal: SeasonalRepository,
@@ -46,25 +50,25 @@ class SeasonalSync @Inject constructor(
     private val glareMeter: GlareMeter = GlareMeter { null }
 ) {
     private val mutex = Mutex()
+    private val downloader = CandidateDownloader(seasonal, unsplash, glareMeter, clock)
 
-    /** Returns a new failure worth a notification: today's album is still empty. */
     suspend fun sync(force: Boolean): SeasonalStatus? = mutex.withLock {
         seasonal.seedDefaultRulesOnce()
         val rules = seasonal.getRules().first()
         val today = LocalDate.now(clock)
         val winner = rules.winnerOn(today)
         val upcoming = listOfNotNull(winner, rules.winnerOn(today.plusDays(1))).distinct()
+        val target = seasonal.getBufferTarget().first()
 
-        val fills = upcoming.associateWith { fill(it, force) }
-        val outcomes = fills.mapValues { it.value.status }
-        var callsLeft = fills.values.mapNotNull { it.callsLeft }.minOrNull()
-        upcoming.forEach { rule -> callsLeft = prepareForNight(rule, callsLeft) }
+        val outcomes = upcoming.associateWith { refresh(it, force, today, target) }
+        upcoming.forEach { measureUnmeasured(it.albumId) }
         val todayStatus = winner?.let { outcomes[it] }
         val failure = outcomes.values.filterNotNull().firstOrNull { it.outcome != SeasonalOutcome.READY }
         val previous = seasonal.getStatus().first()
         (failure ?: todayStatus)?.let { seasonal.setStatus(it) }
 
         if (winner != null && seasonal.countPhotos(winner.albumId) > 0) follow(winner.albumId)
+        upcoming.forEach { trim(it.albumId, target) }
         prune(rules, today, upcoming)
 
         todayStatus?.takeIf {
@@ -72,82 +76,73 @@ class SeasonalSync @Inject constructor(
         }
     }
 
-    private data class Fill(val status: SeasonalStatus?, val callsLeft: Int? = null)
+    private suspend fun refresh(rule: SeasonalRule, force: Boolean, today: LocalDate, target: Int): SeasonalStatus? {
+        val hasPhotos = seasonal.countPhotos(rule.albumId) > 0
+        val key = seasonal.getEffectiveKey()
+            ?: return status(if (hasPhotos) SeasonalOutcome.READY else SeasonalOutcome.NO_KEY, rule)
+        val downloads = refillCount(seasonal.getBuffer(rule.albumId).pending.size, target)
+        val searchDue = isSearchDue(lastDailySearchDay(rule.albumId), today)
+        val calls = downloads + if (searchDue) 1 else 0
+        if (!quotaCovers(seasonal.getQuota().remainingAt(clock.millis()), calls)) {
+            return status(if (hasPhotos) SeasonalOutcome.READY else SeasonalOutcome.RATE_LIMITED, rule)
+        }
+        if (searchDue) {
+            val now = clock.millis()
+            if (!force && now - seasonal.getLastSearchAt(rule.albumId) < RETRY_AFTER_MS) {
+                return if (hasPhotos) status(SeasonalOutcome.READY, rule) else null
+            }
+            search(rule, key, today)?.let { failure -> return if (hasPhotos) status(SeasonalOutcome.READY, rule) else failure }
+        }
+        refill(rule, key, target)
+        val outcome = when {
+            seasonal.countPhotos(rule.albumId) > 0 -> SeasonalOutcome.READY
+            seasonal.getBuffer(rule.albumId).candidates.isEmpty() -> SeasonalOutcome.NO_RESULTS
+            else -> SeasonalOutcome.NETWORK_ERROR
+        }
+        return status(outcome, rule)
+    }
 
-    /** A null status means skipped: a recent search for this album failed and this run is not forced. */
-    private suspend fun fill(rule: SeasonalRule, force: Boolean): Fill {
-        val count = seasonal.countPhotos(rule.albumId)
-        if (count > 0) return Fill(status(SeasonalOutcome.READY, rule))
-        val key = seasonal.getEffectiveKey() ?: return Fill(status(SeasonalOutcome.NO_KEY, rule))
+    private suspend fun lastDailySearchDay(albumId: String): LocalDate? =
+        seasonal.getDailySearchAt(albumId).first()?.let { Instant.ofEpochMilli(it).atZone(clock.zone).toLocalDate() }
+
+    private suspend fun search(rule: SeasonalRule, key: String, today: LocalDate): SeasonalStatus? {
         val now = clock.millis()
-        if (!force && now - seasonal.getLastSearchAt(rule.albumId) < RETRY_AFTER_MS) return Fill(null)
         seasonal.setLastSearchAt(rule.albumId, now)
-
         return try {
-            val search = unsplash.searchPortrait(key, rule.query, ALBUM_CAP)
-            val known = seasonal.getUnsplashIds(rule.albumId)
-            // Each kept photo costs one metered download ping.
-            val budget = search.remaining ?: ALBUM_CAP
-            val wanted = search.photos.filter { it.id !in known }.take(minOf(ALBUM_CAP - count, budget))
-            if (wanted.isEmpty()) return Fill(status(SeasonalOutcome.NO_RESULTS, rule), search.remaining)
-            val saved = download(rule, key, wanted)
-            val outcome = if (saved.isEmpty()) SeasonalOutcome.NETWORK_ERROR else SeasonalOutcome.READY
-            Fill(status(outcome, rule), search.remaining?.minus(saved.size))
+            val result = unsplash.searchPortrait(key, rule.query, SEARCH_PER_PAGE, searchPage(today), latest = true)
+            result.remaining?.let { seasonal.setQuota(UnsplashQuota(it, now)) }
+            seasonal.addCandidates(result.photos.distinctBy { it.id }.map { it.toCandidate(rule.albumId, now) })
+            seasonal.setDailySearchAt(rule.albumId, now)
+            val buffer = seasonal.getBuffer(rule.albumId)
+            seasonal.forgetCandidates(rule.albumId, evictions(buffer.candidates, CANDIDATE_CAP, buffer.downloadedIds))
+            null
         } catch (e: UnsplashHttpException) {
-            val outcome = if (e.rateLimited) SeasonalOutcome.RATE_LIMITED else SeasonalOutcome.HTTP_ERROR
-            Fill(status(outcome, rule, e.code), callsLeft = 0)
+            if (e.rateLimited) seasonal.setQuota(UnsplashQuota(0, now))
+            status(if (e.rateLimited) SeasonalOutcome.RATE_LIMITED else SeasonalOutcome.HTTP_ERROR, rule, e.code)
         } catch (e: IOException) {
             Log.w(TAG, "Unsplash search for '${rule.query}' failed", e)
-            Fill(status(SeasonalOutcome.NETWORK_ERROR, rule), callsLeft = 0)
+            status(SeasonalOutcome.NETWORK_ERROR, rule)
         }
     }
 
-    private suspend fun download(rule: SeasonalRule, key: String, photos: List<UnsplashPhoto>): List<SavedPhoto> {
-        val saved = mutableListOf<SavedPhoto>()
-        try {
-            for (photo in photos) {
-                val file = seasonal.photoFile(rule.albumId, photo.id)
-                runCatchingCancellable { unsplash.download(photo.imageUrl, file) }
-                    .onFailure { Log.w(TAG, "Could not download a photo for '${rule.query}'", it) }
-                    .getOrNull() ?: continue
-                runCatchingCancellable { unsplash.trackDownload(key, photo.downloadLocation) }
-                    .onFailure { Log.w(TAG, "Could not record an Unsplash download", it) }
-                val uri = seasonal.photoUri(file)
-                saved += SavedPhoto(
-                    uri,
-                    PhotoCredit(photo.id, photo.photographer, photo.photographerUrl, photo.photoUrl),
-                    glareMeter.measure(uri)
-                )
-            }
-        } finally {
-            // Keep what a cancelled run already paid for, so the album is not searched again.
-            withContext(NonCancellable) { seasonal.addPhotos(rule, saved) }
-        }
-        return saved
+    private suspend fun refill(rule: SeasonalRule, key: String, target: Int) {
+        val buffer = seasonal.getBuffer(rule.albumId)
+        val count = refillCount(buffer.pending.size, target)
+        if (count == 0) return
+        downloader.download(rule, key, refillOrder(buffer, count))
     }
 
-    private suspend fun prepareForNight(rule: SeasonalRule, callsLeft: Int?): Int? {
-        if (seasonal.countPhotos(rule.albumId) == 0) return callsLeft
-        seasonal.getUnmeasuredPhotos(rule.albumId).forEach { photo ->
+    private suspend fun measureUnmeasured(albumId: String) {
+        if (seasonal.countPhotos(albumId) == 0) return
+        seasonal.getUnmeasuredPhotos(albumId).forEach { photo ->
             glareMeter.measure(photo.uri)?.let { seasonal.setGlare(photo.wallpaperId, it) }
         }
-        if (seasonal.isNightTopUpDone(rule.albumId)) return callsLeft
-        if (seasonal.countNightFriendly(rule.albumId) >= NIGHT_FRIENDLY_TARGET) return callsLeft
-        val key = seasonal.getEffectiveKey() ?: return callsLeft
-        if (callsLeft != null && callsLeft < 1 + NIGHT_TOP_UP_LIMIT) return callsLeft
-        return runCatchingCancellable {
-            val search = unsplash.searchPortrait(key, "${rule.query} night", ALBUM_CAP)
-            seasonal.markNightTopUpDone(rule.albumId)
-            val known = seasonal.getUnsplashIds(rule.albumId)
-            val budget = search.remaining ?: NIGHT_TOP_UP_LIMIT
-            val wanted = search.photos.distinctBy { it.id }.filter { it.id !in known }
-                .take(minOf(NIGHT_TOP_UP_LIMIT, budget))
-            val saved = download(rule, key, wanted)
-            search.remaining?.minus(saved.size)
-        }.getOrElse {
-            Log.w(TAG, "Night top-up for '${rule.query}' failed", it)
-            0
-        }
+    }
+
+    private suspend fun trim(albumId: String, target: Int) {
+        val buffer = seasonal.getBuffer(albumId)
+        val doomed = prunable(buffer, target).toSet()
+        seasonal.removePhotos(albumId, buffer.photos.filter { it.wallpaperId in doomed })
     }
 
     private fun status(outcome: SeasonalOutcome, rule: SeasonalRule, httpCode: Int? = null) =
@@ -185,10 +180,20 @@ class SeasonalSync @Inject constructor(
 
     private companion object {
         const val TAG = "SeasonalSync"
-        const val ALBUM_CAP = 30
-        const val NIGHT_FRIENDLY_TARGET = 6
-        const val NIGHT_TOP_UP_LIMIT = 10
         const val KEEP_DAYS_AFTER_END = 7L
         val RETRY_AFTER_MS = TimeUnit.HOURS.toMillis(6)
     }
 }
+
+private fun UnsplashPhoto.toCandidate(albumId: String, fetchedAt: Long) = PhotoCandidate(
+    albumId = albumId,
+    unsplashId = id,
+    rawUrl = rawUrl,
+    thumbUrl = thumbUrl,
+    creditName = photographer,
+    creditUrl = photographerUrl,
+    photoUrl = photoUrl,
+    downloadLocation = downloadLocation,
+    colorHex = color,
+    fetchedAt = fetchedAt
+)

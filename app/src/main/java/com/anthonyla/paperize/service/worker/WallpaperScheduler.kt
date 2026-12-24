@@ -9,6 +9,8 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.anthonyla.paperize.core.ScreenType
 import com.anthonyla.paperize.core.WallpaperMode
+import com.anthonyla.paperize.domain.model.DailyPair
+import com.anthonyla.paperize.domain.model.SLOT_QUIET_PERIOD
 import com.anthonyla.paperize.domain.model.ScheduleSettings
 import com.anthonyla.paperize.domain.platform.RotationScheduler
 import com.anthonyla.paperize.domain.platform.ScheduleUpdate
@@ -23,6 +25,7 @@ internal const val WORK_NAME_HOME = "wallpaper_change_home"
 internal const val WORK_NAME_LOCK = "wallpaper_change_lock"
 internal const val WORK_NAME_BOTH = "wallpaper_change_both"
 internal const val WORK_NAME_LIVE = "wallpaper_change_live"
+internal const val WORK_NAME_SLOT_PREFIX = "wallpaper_slot_"
 internal const val WORK_NAME_REFRESH = "album_refresh"
 private const val WORK_NAME_FOREGROUND_REFRESH = "album_refresh_on_foreground"
 internal const val WORK_NAME_SEASONAL = "seasonal_sync"
@@ -60,7 +63,25 @@ class WallpaperScheduler @Inject constructor(
     override fun resetAfterManualChange(screenType: ScreenType, settings: ScheduleSettings, wallpaperMode: WallpaperMode) {
         val screens = scheduledScreensToReset(screenType, settings, wallpaperMode)
         val update = ScheduleUpdate.Edit(screens)
-        screens.forEach { scheduleWallpaperChange(it, settings.intervalMinutes(it), update) }
+        screens.forEach { screen ->
+            if (settings.usesDailyPair(screen)) {
+                scheduleSlot(screen, settings.dailyPair, ExistingWorkPolicy.REPLACE, SLOT_QUIET_PERIOD)
+            } else {
+                scheduleWallpaperChange(screen, settings.intervalMinutes(screen), update)
+            }
+        }
+    }
+
+    override fun scheduleNextSlot(screenType: ScreenType, settings: ScheduleSettings) =
+        scheduleSlot(screenType, settings.dailyPair, ExistingWorkPolicy.APPEND_OR_REPLACE, SLOT_QUIET_PERIOD)
+
+    private fun scheduleSlot(screenType: ScreenType, pair: DailyPair, policy: ExistingWorkPolicy, quiet: Duration) {
+        val now = ZonedDateTime.now()
+        val request = OneTimeWorkRequestBuilder<WallpaperChangeWorker>()
+            .setInputData(WallpaperChangeWorker.inputFor(screenType, slot = true))
+            .setInitialDelay(Duration.between(now, pair.nextSlot(now, quiet)))
+            .build()
+        workManager.enqueueUniqueWork(slotWorkName(screenType), policy, request)
     }
 
     override fun updateSchedules(
@@ -71,17 +92,29 @@ class WallpaperScheduler @Inject constructor(
         if (!settings.isRotating(mode)) return cancelAll()
         val targets = settings.periodicScreens(mode)
         for (screen in ScreenType.entries) {
-            if (screen in targets) {
-                scheduleWallpaperChange(screen, settings.intervalMinutes(screen), update)
-            } else {
-                workManager.cancelUniqueWork(workName(screen))
+            when {
+                screen !in targets -> {
+                    workManager.cancelUniqueWork(workName(screen))
+                    workManager.cancelUniqueWork(slotWorkName(screen))
+                }
+                settings.usesDailyPair(screen) -> {
+                    workManager.cancelUniqueWork(workName(screen))
+                    scheduleSlot(screen, settings.dailyPair, update.slotPolicy, SLOT_QUIET_PERIOD)
+                }
+                else -> {
+                    workManager.cancelUniqueWork(slotWorkName(screen))
+                    scheduleWallpaperChange(screen, settings.intervalMinutes(screen), update)
+                }
             }
         }
         scheduleDailyAlbumRefresh(update.policy)
     }
 
     override fun cancelAll() {
-        ScreenType.entries.forEach { workManager.cancelUniqueWork(workName(it)) }
+        ScreenType.entries.forEach {
+            workManager.cancelUniqueWork(workName(it))
+            workManager.cancelUniqueWork(slotWorkName(it))
+        }
         workManager.cancelUniqueWork(WORK_NAME_REFRESH)
     }
 
@@ -134,6 +167,14 @@ class WallpaperScheduler @Inject constructor(
             ScheduleUpdate.ChangerToggled, ScheduleUpdate.Resume -> ExistingPeriodicWorkPolicy.KEEP
             is ScheduleUpdate.Edit -> ExistingPeriodicWorkPolicy.UPDATE
         }
+
+    private val ScheduleUpdate.slotPolicy: ExistingWorkPolicy
+        get() = when (this) {
+            ScheduleUpdate.ChangerToggled, ScheduleUpdate.Resume -> ExistingWorkPolicy.KEEP
+            is ScheduleUpdate.Edit -> ExistingWorkPolicy.REPLACE
+        }
+
+    private fun slotWorkName(screenType: ScreenType): String = WORK_NAME_SLOT_PREFIX + screenType.name.lowercase()
 
     private fun workName(screenType: ScreenType): String = when (screenType) {
         ScreenType.HOME -> WORK_NAME_HOME

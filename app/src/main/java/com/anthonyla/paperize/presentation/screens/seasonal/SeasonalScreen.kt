@@ -1,6 +1,7 @@
 package com.anthonyla.paperize.presentation.screens.seasonal
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.StringRes
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -36,12 +39,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anthonyla.paperize.R
-import com.anthonyla.paperize.domain.model.NightWindow
+import com.anthonyla.paperize.domain.model.BUFFER_TARGET_RANGE
+import com.anthonyla.paperize.domain.model.REFILL_BELOW
+import com.anthonyla.paperize.domain.model.RotationCadence
 import com.anthonyla.paperize.domain.model.SeasonalRule
 import com.anthonyla.paperize.domain.model.toClockText
 import com.anthonyla.paperize.domain.model.toRuleText
@@ -51,8 +57,10 @@ import com.anthonyla.paperize.presentation.common.components.SettingText
 import com.anthonyla.paperize.presentation.common.components.SettingsGroup
 import com.anthonyla.paperize.presentation.common.components.SettingsRow
 import com.anthonyla.paperize.presentation.common.theme.AppSpacing
+import java.time.LocalTime
 import java.time.MonthDay
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 @Composable
 fun SeasonalScreen(
@@ -65,6 +73,8 @@ fun SeasonalScreen(
     val userKey by viewModel.userKey.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val nightSettings by viewModel.nightSettings.collectAsStateWithLifecycle()
+    val cadence by viewModel.cadence.collectAsStateWithLifecycle()
+    val bufferTarget by viewModel.bufferTarget.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -125,6 +135,30 @@ fun SeasonalScreen(
                 }
             }
 
+            SettingsGroup(title = stringResource(R.string.seasonal_changes)) {
+                SettingSwitchItem(
+                    title = stringResource(R.string.two_changes_a_day),
+                    description = stringResource(R.string.two_changes_a_day_description),
+                    checked = cadence.seasonalCadence == RotationCadence.DAILY_PAIR,
+                    onCheckedChange = viewModel::setTwoChangesADay
+                )
+                if (cadence.seasonalCadence == RotationCadence.DAILY_PAIR) {
+                    SettingsRow(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                        TimePairEditor(
+                            title = R.string.change_times,
+                            firstLabel = R.string.day_change,
+                            secondLabel = R.string.night_change,
+                            first = cadence.dailyPair.dayAt,
+                            second = cadence.dailyPair.nightAt,
+                            onSave = viewModel::setChangeTimes
+                        )
+                    }
+                }
+                SettingsRow(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                    BufferSizeSlider(target = bufferTarget, onChange = viewModel::setBufferTarget)
+                }
+            }
+
             SettingsGroup(title = stringResource(R.string.seasonal_night)) {
                 SettingSwitchItem(
                     title = stringResource(R.string.night_aware),
@@ -133,7 +167,14 @@ fun SeasonalScreen(
                     onCheckedChange = viewModel::setNightAware
                 )
                 SettingsRow(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
-                    NightWindowEditor(window = nightSettings.window, onSave = viewModel::setNightWindow)
+                    TimePairEditor(
+                        title = R.string.night_window,
+                        firstLabel = R.string.night_starts,
+                        secondLabel = R.string.night_ends,
+                        first = nightSettings.window.start,
+                        second = nightSettings.window.end,
+                        onSave = viewModel::setNightWindow
+                    )
                 }
                 SettingSwitchItem(
                     title = stringResource(R.string.keep_seasonal_unaltered),
@@ -225,23 +266,56 @@ private fun ColumnScope.UnsplashKeyEditor(
 }
 
 @Composable
-private fun ColumnScope.NightWindowEditor(window: NightWindow, onSave: (start: String, end: String) -> Boolean) {
-    val savedStart = window.start.toClockText()
-    val savedEnd = window.end.toClockText()
-    var start by rememberSaveable(savedStart) { mutableStateOf(savedStart) }
-    var end by rememberSaveable(savedEnd) { mutableStateOf(savedEnd) }
-    var invalid by rememberSaveable(window) { mutableStateOf(false) }
-    Text(stringResource(R.string.night_window), style = MaterialTheme.typography.titleMedium)
+private fun ColumnScope.TimePairEditor(
+    @StringRes title: Int,
+    @StringRes firstLabel: Int,
+    @StringRes secondLabel: Int,
+    first: LocalTime,
+    second: LocalTime,
+    onSave: (first: String, second: String) -> Boolean
+) {
+    val savedFirst = first.toClockText()
+    val savedSecond = second.toClockText()
+    var firstText by rememberSaveable(savedFirst) { mutableStateOf(savedFirst) }
+    var secondText by rememberSaveable(savedSecond) { mutableStateOf(savedSecond) }
+    var invalid by rememberSaveable(savedFirst, savedSecond) { mutableStateOf(false) }
+    Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
-        RuleField(start, R.string.night_starts, Modifier.weight(1f)) { start = it }
-        RuleField(end, R.string.night_ends, Modifier.weight(1f)) { end = it }
+        RuleField(firstText, firstLabel, Modifier.weight(1f)) { firstText = it }
+        RuleField(secondText, secondLabel, Modifier.weight(1f)) { secondText = it }
     }
     if (invalid) {
         Text(stringResource(R.string.night_window_invalid), color = MaterialTheme.colorScheme.error)
     }
-    FilledTonalButton(onClick = { invalid = !onSave(start, end) }, enabled = start != savedStart || end != savedEnd) {
+    FilledTonalButton(
+        onClick = { invalid = !onSave(firstText, secondText) },
+        enabled = firstText != savedFirst || secondText != savedSecond
+    ) {
         Text(stringResource(R.string.save))
     }
+}
+
+@Composable
+private fun ColumnScope.BufferSizeSlider(target: Int, onChange: (Int) -> Unit) {
+    val state = remember(target) {
+        SliderState(
+            target.toFloat(),
+            BUFFER_TARGET_RANGE.last - BUFFER_TARGET_RANGE.first - 1,
+            BUFFER_TARGET_RANGE.first.toFloat()..BUFFER_TARGET_RANGE.last.toFloat()
+        )
+    }
+    SettingText(
+        title = stringResource(R.string.buffer_size),
+        description = pluralStringResource(
+            R.plurals.buffer_size_description, state.value.roundToInt(), state.value.roundToInt(), REFILL_BELOW
+        )
+    )
+    Slider(
+        state = state,
+        onValueChange = { state.value = it },
+        onValueChangeFinished = { onChange(state.value.roundToInt()) },
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 private data class RuleDraft(

@@ -1,11 +1,15 @@
 package com.anthonyla.paperize.domain.repository
 
+import com.anthonyla.paperize.domain.model.AlbumBuffer
+import com.anthonyla.paperize.domain.model.BufferedPhoto
 import com.anthonyla.paperize.domain.model.NightSettings
+import com.anthonyla.paperize.domain.model.PhotoCandidate
 import com.anthonyla.paperize.domain.model.PhotoCredit
 import com.anthonyla.paperize.domain.model.SavedPhoto
 import com.anthonyla.paperize.domain.model.SeasonalRule
 import com.anthonyla.paperize.domain.model.SeasonalStatus
 import com.anthonyla.paperize.domain.model.UnmeasuredPhoto
+import com.anthonyla.paperize.domain.model.UnsplashQuota
 import java.io.File
 import kotlinx.coroutines.flow.Flow
 
@@ -41,8 +45,6 @@ interface SeasonalRepository {
 
     suspend fun countPhotos(albumId: String): Int
 
-    suspend fun getUnsplashIds(albumId: String): Set<String>
-
     suspend fun getSeasonalAlbumIds(): List<String>
 
     fun photoFile(albumId: String, unsplashId: String): File
@@ -60,13 +62,33 @@ interface SeasonalRepository {
 
     suspend fun setNightSettings(settings: NightSettings)
 
-    suspend fun countNightFriendly(albumId: String): Int
-
     suspend fun getUnmeasuredPhotos(albumId: String): List<UnmeasuredPhoto>
 
     suspend fun setGlare(wallpaperId: String, glare: Float)
 
-    suspend fun isNightTopUpDone(albumId: String): Boolean
+    suspend fun getBuffer(albumId: String): AlbumBuffer
 
-    suspend fun markNightTopUpDone(albumId: String)
+    suspend fun addCandidates(candidates: List<PhotoCandidate>)
+
+    suspend fun forgetCandidates(albumId: String, unsplashIds: List<String>)
+
+    suspend fun markShown(albumId: String, unsplashId: String, at: Long)
+
+    suspend fun setCandidateGlare(albumId: String, unsplashId: String, glare: Float)
+
+    suspend fun removePhotos(albumId: String, photos: List<BufferedPhoto>)
+
+    fun countCandidates(albumId: String): Flow<Int>
+
+    fun getDailySearchAt(albumId: String): Flow<Long?>
+
+    suspend fun setDailySearchAt(albumId: String, at: Long)
+
+    fun getBufferTarget(): Flow<Int>
+
+    suspend fun setBufferTarget(target: Int)
+
+    suspend fun getQuota(): UnsplashQuota?
+
+    suspend fun setQuota(quota: UnsplashQuota)
 }
